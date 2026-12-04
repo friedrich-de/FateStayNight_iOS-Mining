@@ -1,0 +1,127 @@
+Third-party notices
+===================
+
+The game's files are supplied separately by the player and are not included in this application.
+
+This application as a whole is free software under the GNU General Public License, version 3 or
+later; its source is https://github.com/friedrich-de/FateStayNight_iOS-Mining. The parts below
+keep their own licences. Where a licence's full text is not printed here, it is in the folder
+"licenses" inside the application, one file for each part.
+
+The engine
+----------
+
+KiriKit (ShioriKrkr.framework: the KiriKiri engine for iOS)
+https://github.com/OWCramer/KiriKit
+SPDX-License-Identifier: MPL-2.0
+Built from the source at the commit engine/build.sh of this application's repository names,
+with the changes in engine/patches/kirikit.patch there, which are under the same licence.
+Licence: licenses/KiriKit.txt
+
+krkr2 (the KiriKiri 2 / KiriKiri Z core and plug-ins inside KiriKit)
+https://github.com/2468785842/krkr2
+The KiriKiri licence (BSD style), Copyright (c) W.Dee and contributors, the Kirikiri Z Project
+contributors and others. Licence and names: licenses/krkr2.txt
+
+wamsoft's plug-ins (AlphaMovie, KAGParserEx, extrans, layerExAreaAverage, layerExBTOA,
+layerExImage, layerExRaster, shrinkCopy)
+https://github.com/wamsoft
+The KiriKiri licence; layerExImage includes CxImage (zlib style). Where a plug-in brings a
+licence file it is licenses/wamsoft-<name>.txt
+
+krkrsdl3's plug-ins (PackinOne, lzfs, gfxEffect, LayerExDraw)
+https://github.com/krkrsdl3/krkrsdl3
+The KiriKiri licence with krkrsdl3's term that changes be published; KiriKit's changes to them
+are the patches in its repository (Scripts/krkr2/patches/krkrsdl3). Licence: licenses/krkrsdl3.txt
+
+GARbro's Cx and Hx algorithms (inside KiriKit)
+https://github.com/crskycode/GARbro
+SPDX-License-Identifier: MIT
+Copyright (C) 2014-2018 morkt
+
+FFmpeg (films)
+https://ffmpeg.org
+SPDX-License-Identifier: LGPL-2.1-or-later
+Linked statically, built without GPL, non-free or version 3 parts by the scripts of
+https://github.com/OWCramer/shiori (Scripts/ffmpeg), which engine/build.sh of this application's
+repository runs: with them a changed FFmpeg can be built and linked into the application.
+Licence: licenses/FFmpeg.txt
+
+Libraries the engine is linked with: oniguruma, zlib, libpng, libwebp, libjpeg-turbo, libogg,
+libvorbis, opus, opusfile, FreeType, plutovg, fmt, spdlog, lz4, uchardet, xxHash (and what these
+bring along). Their licences are the files of their names in the folder "licenses".
+
+Mining in the game: the dictionary popup and the Japanese rules
+---------------------------------------------------------------
+
+The app carries, as files of their own in its folder "mining", the page of the
+dictionary popup and the rules for undoing Japanese inflections. Everything in
+that folder is under the GNU General Public License, version 3 or later. The
+licence's full text is the file mining/LICENSE inside the app, and the source
+of everything in that folder is in this project's repository under
+kit/resources/mining.
+
+The popup's page (mining/page: popup.html, popup.css, main.js, host.js,
+word.js, furigana.js, glossary-html.js)
+https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining
+SPDX-License-Identifier: GPL-3.0-or-later
+Written for that project around the two works below, and used here as it is.
+
+dictionary-popup (the dictionary popup of Hachidori)
+https://github.com/bee-san/dictionary-popup
+https://github.com/bee-san/hachidori
+SPDX-License-Identifier: GPL-3.0-or-later
+Its files name their authors; hachidori/ATTRIBUTION.md beside them says whose
+work they contain (GameSentenceMiner, Hoshi Reader, Yomitan and Yomichan,
+hoshidicts), and SOURCES.md what was changed for this app. Its icons are
+Fluent UI System Icons, MIT, Copyright (c) 2020 Microsoft Corporation
+(hachidori/LICENSE.fluent-icons).
+
+Rules for undoing Japanese inflections (mining/transforms.json)
+https://github.com/yomidevs/yomitan
+https://github.com/bee-san/hoshidicts
+SPDX-License-Identifier: GPL-3.0-or-later
+Copyright (C) 2024-2026 Yomitan Authors; written as data by the Hoshidicts
+Japanese language pack. See mining/SOURCES.md inside the app.
+
+stb_image_write (the picture on a card)
+https://github.com/nothings/stb
+
+This software is available under 2 licenses -- choose whichever you prefer.
+------------------------------------------------------------------------------
+ALTERNATIVE A - MIT License
+Copyright (c) 2017 Sean Barrett
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+------------------------------------------------------------------------------
+ALTERNATIVE B - Public Domain (www.unlicense.org)
+This is free and unencumbered software released into the public domain.
+Anyone is free to copy, modify, publish, use, compile, sell, or distribute this
+software, either in source code form or as a compiled binary, for any purpose,
+commercial or non-commercial, and by any means.
+In jurisdictions that recognize copyright laws, the author or authors of this
+software dedicate any and all copyright interest in the software to the public
+domain. We make this dedication for the benefit of the public at large and to
+the detriment of our heirs and successors. We intend this dedication to be an
+overt act of relinquishment in perpetuity of all present and future rights to
+this software under copyright law.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+------------------------------------------------------------------------------

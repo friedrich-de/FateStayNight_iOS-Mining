@@ -1,0 +1,71 @@
+# XcodeGen project of the app: one application target for iPhone and iPad.
+# Generate with tools/apple/gen_project.sh; the .xcodeproj itself is not kept in git.
+# The engine (engine/Vendor/ShioriKrkr.xcframework) is built first: engine/build.sh ios.
+name: FateStayNight
+options:
+  bundleIdPrefix: org.local
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: ${FSN_TEAM}
+    CODE_SIGN_STYLE: Automatic
+    # A build that was given no number (from Xcode, or tools/apple/package.sh on its own) is 0.1.0.
+    # The build on GitHub is 0.1.N, N being the number of its run: package.sh puts FSN_BUILD_NUMBER
+    # in the place of the last part, so every published build is newer than the one before.
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    CLANG_ENABLE_OBJC_ARC: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    DEAD_CODE_STRIPPING: YES
+targets:
+  FateStayNight:
+    type: application
+    supportedDestinations: [iOS]
+    sources:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - "Info.plist"
+      # The mining kit (docs/MINING.md).
+      - path: ../kit/src
+        compilerFlags: ["-w"]
+      - path: ../kit/apple
+        compilerFlags: ["-w"]
+      # What the kit reads at run time and the popup's page, as the folder "mining".
+      - path: ../kit/resources/mining
+        type: folder
+        buildPhase: resources
+      # The licences of what the engine is built from, gathered by engine/build.sh, as the folder "licenses".
+      - path: ../engine/Vendor/licenses
+        type: folder
+        buildPhase: resources
+      # The script that knows the game's page (hook/fate_mining.tjs).
+      - path: ../hook/fate_mining.tjs
+        buildPhase: resources
+    dependencies:
+      # The engine: KiriKit, built by engine/build.sh.
+      - framework: ../engine/Vendor/ShioriKrkr.xcframework
+        embed: true
+      # The mining kit: dictionaries in SQLite, a line's voice as AAC.
+      - sdk: libsqlite3.tbd
+      - sdk: libz.tbd
+      - sdk: AudioToolbox.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.local.fatestaynight.${FSN_BUNDLE_SUFFIX}
+        PRODUCT_NAME: FateStayNight
+        INFOPLIST_FILE: Resources/Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Native/Bridging.h
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/Sources/Native
+          - $(SRCROOT)/../kit/src
+          - $(SRCROOT)/../kit/third_party
+          - $(SRCROOT)/../engine/Vendor/KiriKit/Sources/CKiriKit/include
+        GCC_OPTIMIZATION_LEVEL[config=Debug]: 2
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: ""

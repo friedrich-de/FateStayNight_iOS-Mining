@@ -1,0 +1,559 @@
+// Mining hook for Fate/stay night [Realta Nua] Ultimate Edition (KiriKiri, KAG3).
+//
+// The game draws its text with its own scripts, a character at a time, into the layer of
+// the page (MessageLayer.processCh). This script ties itself to those calls and remembers,
+// for every page as it stands: each character with its place, where the reader had to
+// click (the ends of the "lines" of a page) and which voice began where. Nothing of the
+// game's archives is changed; the app runs this file once the game's scripts are loaded.
+//
+// The app calls:
+//   global.__mine.tap(x, y)   what a tap at a place of the game's picture is (JSON, see below)
+//   global.__mine.state()     the page as it stands, without a tap (JSON)
+//
+// Everything is kept in global.__mine and in a member __mine of each message layer, and
+// every function is written so that it never throws into the game.
+
+if (typeof(global.__mine) !== "Object" || global.__mine === null)
+{
+	global.__mine = %[];
+}
+global.__mine.version = 3;
+global.__mine.near = 6;      // a tap this close to a character counts for it (pixels of an 800x600 picture)
+global.__mine.problem = "";  // the last thing that went wrong inside the hook
+
+// ---------------------------------------------------------------------------------------
+// JSON by hand: the engine may have no JSON plugin.
+
+global.__mine.quote = function(s)
+{
+	var out = "\"";
+	s = "" + s;
+	for (var i = 0, n = s.length; i < n; i++)
+	{
+		var c = s.charAt(i);
+		var code = #c;
+		if (c == "\\" || c == "\"")
+		{
+			out += "\\" + c;
+		}
+		else if (code < 0x20)
+		{
+			out += "\\u%04x".sprintf(code);
+		}
+		else
+		{
+			out += c;
+		}
+	}
+	return out + "\"";
+};
+
+// ---------------------------------------------------------------------------------------
+// The game's objects.
+
+// The game's window object, or void before it exists.
+global.__mine.window = function()
+{
+	if (typeof(global.kag) !== "Object" || global.kag === null || !isvalid(global.kag))
+	{
+		return void;
+	}
+	return global.kag;
+};
+
+// What is remembered of a message layer's page: %[chars, marks, voices].
+//   chars   %[c, x, y, w, h] for every character, places in the layer's own pixels
+//   marks   how many characters stood at each click wait
+//   voices  %[at, storage]: the voice that began when `at` characters stood
+global.__mine.of = function(layer)
+{
+	if (typeof(layer.__mine) !== "Object" || layer.__mine === null)
+	{
+		layer.__mine = %[chars: [], marks: [], voices: []];
+	}
+	return layer.__mine;
+};
+
+// The message layer the game writes to, or void.
+global.__mine.current = function()
+{
+	var kag = global.__mine.window();
+	if (kag === void)
+	{
+		return void;
+	}
+	var ml = kag.current;
+	if (typeof(ml) !== "Object" || ml === null || !isvalid(ml))
+	{
+		return void;
+	}
+	return ml;
+};
+
+// ---------------------------------------------------------------------------------------
+// What the game tells while it runs.
+
+// A character (or a short run of them) was drawn by processCh, which has just returned.
+global.__mine.onChar = function(layer, ch, turned)
+{
+	try
+	{
+		// "True" says the page was full: the game breaks the page and draws the character again.
+		if (turned || typeof(ch) !== "String" || ch.length == 0 || layer.vertical)
+		{
+			return;
+		}
+		var line = layer.lineLayer;
+		if (typeof(line) !== "Object" || line === null || !isvalid(line))
+		{
+			return;
+		}
+		var font = line.font;
+		var width = font.getTextWidth(ch);
+		var right = layer.x - layer.pitch;  // processCh has moved x past the character and its pitch
+		var left = right - width;
+		var top = line.top + layer.lineLayerBase - layer.fontSize;
+		var height = +layer.fontSize;
+		var chars = global.__mine.of(layer).chars;
+		var n = ch.length;
+		if (n == 1)
+		{
+			chars.add(%[c: ch, x: left, y: top, w: width, h: height]);
+			return;
+		}
+		// Several characters drawn as one: each gets its share of the width.
+		var at = left;
+		for (var i = 0; i < n; i++)
+		{
+			var one = ch.charAt(i);
+			var w = i == n - 1 ? right - at : font.getTextWidth(one);
+			chars.add(%[c: one, x: at, y: top, w: w, h: height]);
+			at += w;
+		}
+	}
+	catch (e)
+	{
+		global.__mine.problem = "onChar: " + e.message;
+	}
+};
+
+// The page of a layer was wiped.
+global.__mine.onClear = function(layer)
+{
+	try
+	{
+		var page = global.__mine.of(layer);
+		page.chars.clear();
+		page.marks.clear();
+		page.voices.clear();
+	}
+	catch (e)
+	{
+		global.__mine.problem = "onClear: " + e.message;
+	}
+};
+
+// A layer took over another's page (the game copies the front page to the back and back).
+global.__mine.onCopy = function(layer, source)
+{
+	try
+	{
+		if (typeof(source) !== "Object" || source === null || !isvalid(source) || source === layer)
+		{
+			return;
+		}
+		var to = global.__mine.of(layer), from = global.__mine.of(source);
+		to.chars.assign(from.chars);
+		to.marks.assign(from.marks);
+		to.voices.assign(from.voices);
+	}
+	catch (e)
+	{
+		global.__mine.problem = "onCopy: " + e.message;
+	}
+};
+
+// The game waits for a click (the end of a line or of a page).
+global.__mine.onWait = function()
+{
+	try
+	{
+		var layer = global.__mine.current();
+		if (layer === void)
+		{
+			return;
+		}
+		var page = global.__mine.of(layer);
+		var at = page.chars.count;
+		if (page.marks.count > 0 && page.marks[page.marks.count - 1] == at)
+		{
+			return;
+		}
+		page.marks.add(at);
+	}
+	catch (e)
+	{
+		global.__mine.problem = "onWait: " + e.message;
+	}
+};
+
+// A voice begins.
+global.__mine.onVoice = function(elm)
+{
+	try
+	{
+		if (typeof(elm) !== "Object" || elm === null || elm.storage === void)
+		{
+			return;
+		}
+		var layer = global.__mine.current();
+		if (layer === void)
+		{
+			return;
+		}
+		var page = global.__mine.of(layer);
+		page.voices.add(%[at: page.chars.count, storage: "" + elm.storage]);
+	}
+	catch (e)
+	{
+		global.__mine.problem = "onVoice: " + e.message;
+	}
+};
+
+// ---------------------------------------------------------------------------------------
+// Tying into the game. The functions are replaced on the objects themselves, which the game
+// made before this file ran; each keeps the game's own function and calls it.
+
+global.__mine.tieLayer = function(layer)
+{
+	if (typeof(layer) !== "Object" || layer === null || !isvalid(layer))
+	{
+		return;
+	}
+	if (typeof(layer.__mine_processCh) !== "undefined" || typeof(layer.processCh) !== "Object")
+	{
+		return;
+	}
+	global.__mine.of(layer);
+	layer.__mine_processCh = layer.processCh;
+	layer.processCh = function(ch)
+	{
+		var turned = this.__mine_processCh(...);
+		global.__mine.onChar(this, ch, turned);
+		return turned;
+	} incontextof layer;
+	layer.__mine_clearLayer = layer.clearLayer;
+	layer.clearLayer = function()
+	{
+		var result = this.__mine_clearLayer(...);
+		global.__mine.onClear(this);
+		return result;
+	} incontextof layer;
+	layer.__mine_internalAssign = layer.internalAssign;
+	layer.internalAssign = function(src, copyvisiblestate)
+	{
+		var result = this.__mine_internalAssign(...);
+		global.__mine.onCopy(this, src);
+		return result;
+	} incontextof layer;
+};
+
+global.__mine.tieLayers = function(kag)
+{
+	var pages = [kag.fore, kag.back];
+	for (var p = 0; p < pages.count; p++)
+	{
+		var page = pages[p];
+		if (typeof(page) !== "Object" || page === null || typeof(page.messages) !== "Object" || page.messages === null)
+		{
+			continue;
+		}
+		for (var i = 0, n = page.messages.count; i < n; i++)
+		{
+			global.__mine.tieLayer(page.messages[i]);
+		}
+	}
+};
+
+global.__mine.install = function()
+{
+	try
+	{
+		var kag = global.__mine.window();
+		if (kag === void)
+		{
+			return false;
+		}
+		if (typeof(kag.__mine_showLineBreak) === "undefined")
+		{
+			kag.__mine_showLineBreak = kag.showLineBreak;
+			kag.showLineBreak = function(elm)
+			{
+				global.__mine.onWait();
+				return this.__mine_showLineBreak(...);
+			} incontextof kag;
+			kag.__mine_showPageBreak = kag.showPageBreak;
+			kag.showPageBreak = function(elm)
+			{
+				global.__mine.onWait();
+				return this.__mine_showPageBreak(...);
+			} incontextof kag;
+			// The game makes its message layers anew when their number changes.
+			kag.__mine_allocateMessageLayers = kag.allocateMessageLayers;
+			kag.allocateMessageLayers = function(num, setdefaultfont = true)
+			{
+				var result = this.__mine_allocateMessageLayers(...);
+				global.__mine.tieLayers(this);
+				return result;
+			} incontextof kag;
+		}
+		var voice = kag.voice;
+		if (typeof(voice) === "Object" && voice !== null && isvalid(voice) && typeof(voice.__mine_playVoice) === "undefined")
+		{
+			voice.__mine_playVoice = voice.playVoice;
+			voice.playVoice = function(elm, is_next = false)
+			{
+				global.__mine.onVoice(elm);
+				return this.__mine_playVoice(...);
+			} incontextof voice;
+		}
+		global.__mine.tieLayers(kag);
+		return true;
+	}
+	catch (e)
+	{
+		global.__mine.problem = "install: " + e.message;
+		return false;
+	}
+};
+
+// ---------------------------------------------------------------------------------------
+// What the app asks.
+
+// Whether the reader is reading: the text stands complete and the game waits for a click,
+// with no menu, no history and no hidden text in the way.
+global.__mine.reading = function()
+{
+	var kag = global.__mine.window();
+	if (kag === void)
+	{
+		return false;
+	}
+	if (!kag.clickWaiting || kag.historyShowing || kag.messageLayerHiding)
+	{
+		return false;
+	}
+	var layer = global.__mine.current();
+	if (layer === void || !layer.nodeVisible)
+	{
+		return false;
+	}
+	return true;
+};
+
+// Where a layer stands in the game's picture: [x, y].
+global.__mine.origin = function(layer)
+{
+	var kag = global.__mine.window();
+	var x = 0, y = 0;
+	var p = layer;
+	var primary = kag.primaryLayer;
+	while (typeof(p) === "Object" && p !== null && isvalid(p) && p !== primary)
+	{
+		x += p.left;
+		y += p.top;
+		p = p.parent;
+	}
+	return [x, y];
+};
+
+// The line (from one click wait to the next) a character of the page belongs to:
+// %[start, end, voice].
+global.__mine.lineAt = function(page, index)
+{
+	var start = 0, end = page.chars.count;
+	for (var i = 0, n = page.marks.count; i < n; i++)
+	{
+		var at = page.marks[i];
+		if (at <= index)
+		{
+			start = at if at > start;
+		}
+		else if (at < end)
+		{
+			end = at;
+		}
+	}
+	// The first voice that began inside the line is the line's.
+	var voice = "";
+	for (var i = 0, n = page.voices.count; i < n; i++)
+	{
+		var v = page.voices[i];
+		if (v.at >= start && v.at < end)
+		{
+			voice = v.storage;
+			break;
+		}
+	}
+	return %[start: start, end: end, voice: voice];
+};
+
+// The file a voice is kept in: the name the scripts give has no ending, and the game looks
+// for it with each ending it knows. "" when there is none.
+global.__mine.voiceFile = function(storage)
+{
+	if (storage == "")
+	{
+		return "";
+	}
+	try
+	{
+		if (global.Storages.isExistentStorage(storage))
+		{
+			return storage;
+		}
+		var endings = [".tcw", ".ogg", ".opus", ".wav"];
+		if (typeof(global.audio_extensions) === "Object" && global.audio_extensions !== null && global.audio_extensions.count > 0)
+		{
+			endings = global.audio_extensions;
+		}
+		for (var i = 0, n = endings.count; i < n; i++)
+		{
+			if (global.Storages.isExistentStorage(storage + endings[i]))
+			{
+				return storage + endings[i];
+			}
+		}
+	}
+	catch (e)
+	{
+		global.__mine.problem = "voiceFile: " + e.message;
+	}
+	return "";
+};
+
+// The page for the app: {"reading", "screen", "box", "page", "start", "end", "text",
+// "rects", "index", "sentence", "voice", "voiceFile"}. "text" and "rects" are those of the line the
+// character `index` of the page stands in ("start" and "end" say where the line stands in
+// the page); "index" then counts inside the line. With index -1 the line is the page's last.
+global.__mine.describe = function(layer, index)
+{
+	var kag = global.__mine.window();
+	var q = global.__mine.quote;
+	var page = global.__mine.of(layer);
+	var chars = page.chars;
+	var count = chars.count;
+	var origin = global.__mine.origin(layer);
+	var at = index < 0 ? (count > 0 ? count - 1 : 0) : index;
+	var line = global.__mine.lineAt(page, at);
+	var whole = "", text = "", rects = "";
+	for (var i = 0; i < count; i++)
+	{
+		var ch = chars[i];
+		whole += ch.c;
+		if (i >= line.start && i < line.end)
+		{
+			text += ch.c;
+			rects += "," if i > line.start;
+			rects += "[%d,%d,%d,%d]".sprintf(int(origin[0] + ch.x), int(origin[1] + ch.y), int(ch.w), int(ch.h));
+		}
+	}
+	var sentence = text;
+	// Leading and trailing blanks are not part of the sentence.
+	while (sentence.length > 0 && (sentence.charAt(0) == $0x3000 || sentence.charAt(0) == " "))
+	{
+		sentence = sentence.substr(1);
+	}
+	while (sentence.length > 0 && (sentence.charAt(sentence.length - 1) == $0x3000 || sentence.charAt(sentence.length - 1) == " "))
+	{
+		sentence = sentence.substr(0, sentence.length - 1);
+	}
+	var out = "{";
+	out += "\"reading\":" + (global.__mine.reading() ? "true" : "false");
+	out += ",\"screen\":[%d,%d]".sprintf(int(kag.primaryLayer.width), int(kag.primaryLayer.height));
+	out += ",\"box\":[%d,%d,%d,%d]".sprintf(int(origin[0]), int(origin[1]), int(layer.width), int(layer.height));
+	out += ",\"page\":" + q(whole);
+	out += ",\"start\":%d,\"end\":%d".sprintf(line.start, line.end);
+	out += ",\"text\":" + q(text);
+	out += ",\"rects\":[" + rects + "]";
+	out += ",\"index\":%d".sprintf(index < 0 ? -1 : index - line.start);
+	out += ",\"sentence\":" + q(sentence);
+	out += ",\"voice\":" + q(line.voice);
+	out += ",\"voiceFile\":" + q(global.__mine.voiceFile(line.voice));
+	out += ",\"problem\":" + q(global.__mine.problem);
+	out += "}";
+	return out;
+};
+
+// The page as it stands. "{}" when there is none.
+global.__mine.state = function()
+{
+	try
+	{
+		global.__mine.install();
+		var layer = global.__mine.current();
+		if (layer === void)
+		{
+			return "{}";
+		}
+		return global.__mine.describe(layer, -1);
+	}
+	catch (e)
+	{
+		global.__mine.problem = "state: " + e.message;
+		return "{\"problem\":" + global.__mine.quote(global.__mine.problem) + "}";
+	}
+};
+
+// What a tap at (x, y) of the game's picture is:
+//   {"hit":0}            none of the text's business: the game gets it as a click
+//   {"hit":1, ...}       on a character of the page: the page as describe() gives it
+global.__mine.tap = function(x, y)
+{
+	try
+	{
+		global.__mine.install();
+		if (!global.__mine.reading())
+		{
+			return "{\"hit\":0}";
+		}
+		var layer = global.__mine.current();
+		var chars = global.__mine.of(layer).chars;
+		if (chars.count == 0)
+		{
+			return "{\"hit\":0}";
+		}
+		var origin = global.__mine.origin(layer);
+		var lx = x - origin[0], ly = y - origin[1];
+		// The reach of a finger grows with the picture.
+		var kag = global.__mine.window();
+		var near = global.__mine.near;
+		near = int(near * kag.primaryLayer.height / 600) if kag.primaryLayer.height > 600;
+		var hit = -1, best = near + 1;
+		for (var i = 0, n = chars.count; i < n; i++)
+		{
+			var ch = chars[i];
+			var dx = lx < ch.x ? ch.x - lx : (lx >= ch.x + ch.w ? lx - (ch.x + ch.w - 1) : 0);
+			var dy = ly < ch.y ? ch.y - ly : (ly >= ch.y + ch.h ? ly - (ch.y + ch.h - 1) : 0);
+			var d = dx > dy ? dx : dy;
+			if (d < best)
+			{
+				best = d;
+				hit = i;
+			}
+		}
+		if (hit < 0)
+		{
+			return "{\"hit\":0}";
+		}
+		var out = global.__mine.describe(layer, hit);
+		return "{\"hit\":1," + out.substr(1);
+	}
+	catch (e)
+	{
+		global.__mine.problem = "tap: " + e.message;
+		return "{\"hit\":0,\"problem\":" + global.__mine.quote(global.__mine.problem) + "}";
+	}
+};
+
+global.__mine.install();

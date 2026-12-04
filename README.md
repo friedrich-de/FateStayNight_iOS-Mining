@@ -1,0 +1,121 @@
+# Fate/stay night [Réalta Nua] on iPhone and iPad, with mining
+
+Plays the Japanese visual novel Fate/stay night [Réalta Nua] (TYPE-MOON), in the form of the Ultimate Edition
+patch, natively on iPhone and iPad,
+and makes Anki cards from what you read: a tap on a word of the text shows a dictionary over the game, and a button
+makes the card with the sentence, its voice, a picture of the scene and the word's sound.
+
+**This repository contains nothing of the game.** You need your own copy of the game with the Ultimate Edition patch
+installed, and you bring its folder onto the device yourself. The app plays the Japanese original only.
+
+> **Pre-release 0.1.** What was checked, on which devices and how, is in [docs/VALIDATION.md](docs/VALIDATION.md).
+> Not everything of the game has been played through on this engine.
+
+## How it is made
+
+* **The engine** is [KiriKit](https://github.com/OWCramer/KiriKit) (MPL-2.0): the KiriKiri core of
+  [krkr2](https://github.com/2468785842/krkr2) with an environment of its own for iOS. It runs the game's own scripts.
+  This repository builds it from its source at a pinned commit with a small patch
+  ([engine/](engine/)).
+* **The mining kit** ([kit/](kit/)) is the one of
+  [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining): dictionaries in
+  [Yomitan](https://yomitan.wiki/dictionaries/)'s format, looking words up with their inflections undone, cards through
+  an AnkiConnect or straight into AnkiMobile, and the dictionary popup's page.
+* **The hook** ([hook/fate_mining.tjs](hook/fate_mining.tjs)) is a script that runs beside the game's own. It knows
+  the page as it stands: every character with its place, where each line ends, and which voice belongs to it. The
+  game's archives are not changed.
+* **The app** ([app/](app/)) is the launcher, the game's screen and the layer between the three.
+
+## Supported devices
+
+| Device | How | Lowest system |
+|---|---|---|
+| iPhone, iPad | Sideloading (Feather, AltStore, SideStore, Sideloadly or Xcode) | iOS / iPadOS 17 |
+
+## The game files
+
+The folder of the installed game with the Ultimate Edition patch. The app uses these archives of it, 5 GB together:
+
+`data.xp3` `patch.xp3` `bgimage.xp3` `fgimage.xp3` `image.xp3` `etc.xp3` `rule.xp3` `sound.xp3` `bgm.xp3`
+`voice.xp3` `video.xp3`
+
+and, when they are there, `patch_vita_ost.xp3` (the PS2 and Vita soundtracks) and `patch_h.xp3`. It leaves out the
+two English archives (`patch_lang_english*.xp3`), the high-resolution pictures (`patch_hd*.xp3`) and the newer
+opening films (`patch_op.xp3`): the first because this is the Japanese game, the other two because the engine cannot
+show them yet.
+
+## Installing
+
+GitHub builds the unsigned package from the code of `main` after every change and publishes it as the release
+[Latest build](../../releases/latest) ([the workflow](.github/workflows/build.yml)). Every published build has a
+version of its own, 0.1.N, where N is the number of the build on GitHub.
+
+### A source for Feather, AltStore or SideStore
+
+```text
+https://github.com/friedrich-de/FateStayNight_iOS-Mining/releases/latest/download/source.json
+```
+
+Every build of `main` writes that file anew, so it always points to the newest package. The package is unsigned; the
+app that installs it signs it with your own certificate.
+
+### Sideloading by hand
+
+1. Download `FateStayNight-iOS-unsigned.ipa` from the [latest build](../../releases/latest).
+2. Sign and install it with your own Apple account, for example with [Sideloadly](https://sideloadly.io/). An app
+   signed with a free Apple ID has to be signed again after 7 days.
+3. Before the first start, trust your developer certificate on the device under Settings › General › VPN & Device
+   Management, and turn on Developer Mode if the system asks for it.
+
+To update, install over the app with the same Apple ID; that keeps the game files, the saves and the dictionaries.
+
+## Bringing the game files in
+
+* **With a cable**: connect the device to a computer, open the device's files (on a Mac: select it in the Finder's
+  sidebar, then the Files tab) and drag the game folder onto the app.
+* **From the Files app**: save the game folder to Files first, then press "Import a folder from Files…" in the
+  launcher. Only the archives the app uses are copied.
+
+Once the launcher says "Game files found", the game can be started.
+
+## Controls
+
+| Action | Touch | Mouse / keyboard |
+|---|---|---|
+| Advance / confirm | Tap | Left button, Enter |
+| Menu / hide the text | Tap with two fingers | Right button |
+| History (text log) | Swipe down | Wheel up |
+| Skip | Long press | Hold Ctrl |
+
+Game controllers work too: A confirms, B opens the menu, the right trigger skips, up and down on the D-pad scroll.
+
+With [mining in the game](docs/MINING.md) turned on, a tap on a word of the text shows the dictionary. The game's
+text fills the screen, so to read on, tap where no text stands, or use Enter, the wheel or a controller.
+
+## Mining
+
+Set it up in the launcher under "Mining in the game": where your cards go (an AnkiConnect, or AnkiMobile on the same
+device), the dictionaries, and where the sound of a word comes from. [docs/MINING.md](docs/MINING.md) says how, and
+what a card gets.
+
+## Building from source
+
+On a Mac with Xcode, CMake, Ninja and Bison 3.8 or newer (`brew install cmake ninja bison xcodegen`):
+
+```sh
+engine/build.sh ios          # the engine: engine/Vendor/ShioriKrkr.xcframework
+tools/apple/gen_project.sh   # app/FateStayNight.xcodeproj
+tools/apple/package.sh       # build/packages/FateStayNight-iOS-unsigned.ipa
+```
+
+[docs/DEVELOPING.md](docs/DEVELOPING.md) has the checks, the test set-ups and how the parts fit.
+
+## Licences
+
+The app as a whole is under the [GNU General Public License, version 3 or later](LICENSE), as the dictionary popup's
+page requires. KiriKit's files and the patch to them are under the MPL-2.0, the engine's core under the KiriKiri
+licence, FFmpeg under the LGPL; [app/Resources/ThirdPartyNotices.txt](app/Resources/ThirdPartyNotices.txt) names every
+part, and the app carries their licences.
+
+Fate/stay night is © TYPE-MOON. This project is not affiliated with TYPE-MOON or with the makers of the Ultimate
+Edition patch.

@@ -1,0 +1,207 @@
+diff --git a/Engine/environ/shiori_platform.mm b/Engine/environ/shiori_platform.mm
+index 9c2e6f4..a436f6f 100644
+--- a/Engine/environ/shiori_platform.mm
++++ b/Engine/environ/shiori_platform.mm
+@@ -5,6 +5,7 @@
+ // The platform functions krkr2's core expects from its environment (environ/Platform.h and
+ // the ones its cocos2d-x scene used to define), written for Shiori on iOS and macOS. Paths
+ // come from the host; message boxes go to the host's alerts; nothing here draws.
++#include "ConfigManager/IndividualConfigManager.h"
+ #include <sys/stat.h>
+ #include "shiori_environ.h"
+ 
+@@ -270,7 +271,13 @@ void TVPConsoleLog(const ttstr &line) { shiori::log(line.AsStdString()); }
+ // plug-in and proxyfs, when they can't find one). Shiori answers as KiriKiri does on a current
+ // Windows: "Win32" and "Windows NT <major>.<minor> (build <n>)".
+ ttstr TVPGetPlatformName() { return TJS_W("Win32"); }
+-ttstr TVPGetOSName() { return TJS_W("Windows NT 10.0 (build 19045)"); }
++ttstr TVPGetOSName() {
++    // A game whose scripts know a phone runtime by this name is told so by the host
++    // ("-osname=iPhone OS"); every other game gets the Windows answer.
++    const std::string given = IndividualConfigManager::GetInstance()->GetValue<std::string>("osname", "");
++    if (!given.empty()) return ttstr(given.c_str());
++    return TJS_W("Windows NT 10.0 (build 19045)");
++}
+ 
+ // ---- the screen ----
+ // KiriKiri asks for the desktop size to place and size its windows; a 1920x1080 desktop keeps
+diff --git a/Engine/exports.txt b/Engine/exports.txt
+index b2c15b8..88e6921 100644
+--- a/Engine/exports.txt
++++ b/Engine/exports.txt
+@@ -11,3 +11,5 @@ _shiorikrkr_capture
+ _shiorikrkr_stop
+ _shiorikrkr_frame
+ _shiorikrkr_cursor
++_shiorikrkr_decode_sound
++_shiorikrkr_free
+diff --git a/Engine/harness/main.mm b/Engine/harness/main.mm
+index c40437d..f8a24ab 100644
+--- a/Engine/harness/main.mm
++++ b/Engine/harness/main.mm
+@@ -10,7 +10,7 @@
+ //   shiorikrkr-harness --base <game>/base [--patch <game>/patch] --work <scratch>
+ //       [--present]  (frames go to the host, as the app's Metal presenter takes them)
+ //       [--exe KARAKARA2.exe] [--scheme scheme.shcx] [--font default.ttf] [--frames 600]
+-//       [--click FRAME:X,Y]... [--eval FRAME:TJS]... [--capture FRAME:out.bmp]...
++//       [--click FRAME:X,Y]... [--eval FRAME:TJS]... [--capture FRAME:out.bmp]... [--decode FRAME:STORAGE]...
+ //       [-- engine settings, e.g. -renderer=metal]
+ #import <Foundation/Foundation.h>
+ #import <Metal/Metal.h>
+@@ -127,6 +127,7 @@ int main(int argc, char **argv) {
+         std::multimap<int, std::pair<float, float>> taps;
+         std::multimap<int, float> wheels; // --wheel FRAME:DY (a notch up is 1, at the centre)
+         std::multimap<int, std::string> evals, captures;
++        std::multimap<int, std::string> decodes; // --decode FRAME:STORAGE: a sound of the game as PCM (its size is printed)
+         std::vector<std::string> options;
+         auto split = [](const std::string &s) {
+             const size_t colon = s.find(':');
+@@ -178,6 +179,9 @@ int main(int argc, char **argv) {
+             } else if (a == "--capture") {
+                 auto [frame, rest] = split(next());
+                 captures.emplace(frame, rest);
++            } else if (a == "--decode") {
++                auto [frame, rest] = split(next());
++                decodes.emplace(frame, rest);
+             } else if (a == "--") {
+                 for (++i; i < argc; ++i) options.emplace_back(argv[i]);
+             }
+@@ -327,6 +331,14 @@ int main(int argc, char **argv) {
+                 const int r = shiorikrkr_eval(it->second.c_str(), buffer, sizeof buffer);
+                 std::printf("== frame %d: eval [%d] %s\n", frame, r, buffer);
+             }
++            for (auto it = decodes.lower_bound(frame); it != decodes.upper_bound(frame); ++it) {
++                int16_t *pcm = nullptr;
++                uint32_t length = 0, rate = 0, channels = 0;
++                const int r = shiorikrkr_decode_sound(it->second.c_str(), &pcm, &length, &rate, &channels);
++                std::printf("== frame %d: decode %s -> %d (%u frames, %u Hz, %u channels)\n", frame, it->second.c_str(), r,
++                            length, rate, channels);
++                shiorikrkr_free(pcm);
++            }
+             for (auto it = captures.lower_bound(frame); it != captures.upper_bound(frame); ++it) {
+                 const int r = shiorikrkr_capture(it->second.c_str());
+                 int32_t w = 0, h = 0;
+diff --git a/Engine/shiorikrkr_host.mm b/Engine/shiorikrkr_host.mm
+index 86869b4..e7c0b0a 100644
+--- a/Engine/shiorikrkr_host.mm
++++ b/Engine/shiorikrkr_host.mm
+@@ -21,6 +21,7 @@
+ #include "XP3Archive.h"
+ #include "BinaryStream.h"
+ #include "WindowImpl.h"
++#include "WaveIntf.h"
+ 
+ #include "environ/shiori_environ.h"
+ #include "cx_decrypt.h"
+@@ -36,6 +37,7 @@
+ 
+ #include <atomic>
+ #include <chrono>
++#include <cstdlib>
+ #include <cstring>
+ #include <deque>
+ #include <functional>
+@@ -748,6 +750,70 @@ SHIORIKRKR_EXPORT int shiorikrkr_eval(const char *expression, char *out, uint32_
+     return status;
+ }
+ 
++SHIORIKRKR_EXPORT int shiorikrkr_decode_sound(const char *storage, int16_t **samples, uint32_t *frames,
++                                              uint32_t *rate, uint32_t *channels) {
++    if (!samples || !frames || !rate || !channels) return 1;
++    *samples = nullptr;
++    *frames = *rate = *channels = 0;
++    if (!host().started || !TVPGetScriptEngine()) return 2;
++    if (!storage || !*storage) return 1;
++    try {
++        // The game's own decoders, so whatever it plays can be decoded here.
++        std::unique_ptr<tTVPWaveDecoder> decoder(TVPCreateWaveDecoder(ttstr(storage)));
++        if (!decoder) return 1;
++        tTVPWaveFormat format = {};
++        decoder->GetFormat(format);
++        const size_t count = format.Channels;
++        const size_t width = format.BytesPerSample;
++        if (count == 0 || count > 8 || width == 0 || width > 4 || format.SamplesPerSec == 0) return 1;
++        // A voice is seconds long; ten minutes are the most this takes.
++        const uint64_t most = uint64_t(format.SamplesPerSec) * 600;
++        std::vector<int16_t> pcm;
++        std::vector<uint8_t> block(size_t(16384) * count * width);
++        uint64_t total = 0;
++        for (;;) {
++            tjs_uint rendered = 0;
++            const bool more = decoder->Render(block.data(), 16384, rendered);
++            for (size_t i = 0; i < size_t(rendered) * count; ++i) {
++                const uint8_t *p = block.data() + i * width;
++                int32_t value = 0;
++                if (format.IsFloat && width == 4) {
++                    float f = 0;
++                    std::memcpy(&f, p, 4);
++                    f = f < -1 ? -1 : (f > 1 ? 1 : f);
++                    value = int32_t(f * 32767);
++                } else if (width == 1) {
++                    value = (int32_t(p[0]) - 128) << 8;
++                } else if (width == 2) {
++                    value = int16_t(uint16_t(p[0]) | uint16_t(p[1]) << 8);
++                } else if (width == 3) {
++                    value = int32_t((uint32_t(p[0]) << 8 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 24)) >> 16;
++                } else {
++                    int32_t wide = 0;
++                    std::memcpy(&wide, p, 4);
++                    value = wide >> 16;
++                }
++                pcm.push_back(int16_t(value));
++            }
++            total += rendered;
++            if (!more || rendered == 0 || total >= most) break;
++        }
++        if (total == 0) return 1;
++        auto *out = static_cast<int16_t *>(std::malloc(pcm.size() * sizeof(int16_t)));
++        if (!out) return 1;
++        std::memcpy(out, pcm.data(), pcm.size() * sizeof(int16_t));
++        *samples = out;
++        *frames = uint32_t(total);
++        *rate = format.SamplesPerSec;
++        *channels = uint32_t(count);
++        return 0;
++    } catch (...) {
++        return 1;
++    }
++}
++
++SHIORIKRKR_EXPORT void shiorikrkr_free(void *given) { std::free(given); }
++
+ SHIORIKRKR_EXPORT int shiorikrkr_capture(const char *path) {
+     if (!path) return 1;
+     // The primary layer piled with everything over it, copied into a scratch layer and saved.
+diff --git a/Sources/CKiriKit/include/shiorikrkr.h b/Sources/CKiriKit/include/shiorikrkr.h
+index c27258e..6c12eb7 100644
+--- a/Sources/CKiriKit/include/shiorikrkr.h
++++ b/Sources/CKiriKit/include/shiorikrkr.h
+@@ -21,7 +21,7 @@
+ extern "C" {
+ #endif
+ 
+-#define SHIORIKRKR_API_VERSION 4
++#define SHIORIKRKR_API_VERSION 5
+ 
+ /* One line of the engine's log (UTF-8, no newline). */
+ typedef void (*shiorikrkr_log_fn)(void *context, const char *line);
+@@ -185,6 +185,19 @@ int shiorikrkr_eval(const char *expression, char *out, uint32_t capacity);
+  * a BMP at path. Returns 0 on success. For tests and the Mac harness. */
+ int shiorikrkr_capture(const char *path);
+ 
++/* Since API version 5. Decodes a sound of the game, in any format the game itself plays (TCW,
++ * Ogg Vorbis, WAV ...), to 16-bit PCM, interleaved. storage is the sound's name as the game's
++ * scripts give it, with its ending ("voice_0001.tcw"); it is looked for as the game looks for
++ * it, in the archives too. Returns 0 with the samples (the caller's: shiorikrkr_free), the
++ * number of frames, the rate and the channels; 1 when there is no such sound or it cannot be
++ * decoded; 2 when no game is running. Called between ticks, on the engine's thread. For a host
++ * that puts a line's voice somewhere else, a flash card for one. */
++int shiorikrkr_decode_sound(const char *storage, int16_t **samples, uint32_t *frames, uint32_t *rate,
++                            uint32_t *channels);
++
++/* Frees what shiorikrkr_decode_sound gave. */
++void shiorikrkr_free(void *given);
++
+ /* Ends the game: the engine's exit handlers, then audio. */
+ void shiorikrkr_stop(void);
+ 

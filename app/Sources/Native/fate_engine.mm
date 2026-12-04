@@ -1,0 +1,465 @@
+// The game for the app (api/ore_api.h) and the three functions of the mining
+// kit that need the game (api/ore_kit.h), over KiriKit's engine (shiorikrkr.h).
+//
+// The engine runs the game's own scripts; the mining hook (hook/fate_mining.tjs)
+// is a script beside them that knows the page as it stands. This file lays the
+// game folder out for the engine, runs the frames, carries input and the
+// picture, and answers what a tap on the text is by asking the hook.
+#import <CoreFoundation/CoreFoundation.h>
+#import <Foundation/Foundation.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <string>
+#include <vector>
+
+#include "api/ore_api.h"
+#include "api/ore_kit_internal.h"
+#include "mining/anki_app.h"
+#include "mining/mining.h"
+#include "shiorikrkr.h"
+#include "util/json.h"
+#include "util/log.h"
+
+struct OreEngine {
+	std::string error;
+	bool started = false, quit = false, paused = false, hold = false;
+
+	// The mining hook: the script's place in the work folder, and whether it runs.
+	std::string hook_name;
+	bool hooked = false;
+	int hook_tries = 0;
+
+	// The picture of the last frame, as the app takes it.
+	const uint8_t *pixels = nullptr;
+	std::vector<uint8_t> converted;
+	int width = 0, height = 0;
+	uint64_t serial = 0;
+
+	int mouse_x = 0, mouse_y = 0;
+
+	// A message box that waits for its answer.
+	void *ui_ctx = nullptr;
+	OreDialogCallback dialog = nullptr;
+	bool asking = false;
+	int answer = 1;
+
+	// Mining: the kit, and the line it holds for the popup.
+	OreKit *kit = nullptr;
+	std::string captured;
+	int64_t captured_id = 0;
+
+	// The engine's last lines, for a failure that has to be told.
+	std::deque<std::string> log;
+};
+
+namespace {
+
+// The engine keeps one game a process; so does this.
+OreEngine *running = nullptr;
+
+void say(char *err, int err_len, const std::string &text) {
+	if (!err || err_len <= 0) return;
+	strncpy(err, text.c_str(), size_t(err_len) - 1);
+	err[err_len - 1] = 0;
+}
+
+void engine_log(void *context, const char *line) {
+	OreEngine *e = static_cast<OreEngine *>(context);
+	if (!e || !line) return;
+	e->log.emplace_back(line);
+	if (e->log.size() > 40) e->log.pop_front();
+#if DEBUG
+	fprintf(stderr, "krkr: %s\n", line);
+#endif
+}
+
+// A message box of the game. The engine waits inside its frame for the answer,
+// so the main thread's run loop is turned here until the app has given one.
+int32_t engine_message(void *context, const char *text, const char *caption, const char *const *, int32_t count) {
+	OreEngine *e = static_cast<OreEngine *>(context);
+	std::string message = text ? text : "";
+	ore::log_info("game message [%s]: %s", caption ? caption : "", message.c_str());
+	if (!e) return 0;
+	if (!e->dialog) {
+		// Before the app listens (the game's start): kept, so a failed start can say why.
+		e->error = message;
+		return 0;
+	}
+	e->asking = true;
+	e->answer = 1;
+	e->dialog(e->ui_ctx, message.c_str(), count >= 2 ? 1 : 0);
+	while (e->asking) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
+	// The buttons are OK alone, or Yes and No in this order.
+	return count >= 2 && e->answer == 0 ? 1 : 0;
+}
+
+bool ends_with(const std::string &text, const char *ending) {
+	size_t n = strlen(ending);
+	return text.size() >= n && text.compare(text.size() - n, n, ending) == 0;
+}
+
+bool starts_with(const std::string &text, const char *start) {
+	return text.compare(0, strlen(start), start) == 0;
+}
+
+// Which of the game folder's files the engine is given. The Japanese game is
+// in eleven archives; of the patch's optional ones the two English ones are
+// left out (this is the Japanese game), and so are the high-resolution
+// pictures and the newer opening films, which this engine cannot show yet.
+bool wanted(const std::string &lower) {
+	if (!ends_with(lower, ".xp3")) return false;
+	if (starts_with(lower, "patch_lang_")) return false;
+	if (starts_with(lower, "patch_hd")) return false;
+	if (lower == "patch_op.xp3") return false;
+	return true;
+}
+
+// Lays the game out in the work folder: a link to each archive, the saves as
+// "savedata", the hook's script, and a font for text without one.
+bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
+	@autoreleasepool {
+		NSFileManager *fm = NSFileManager.defaultManager;
+		NSString *data = [NSString stringWithUTF8String:config.data_dir];
+		NSString *work = [NSString stringWithUTF8String:config.work_dir];
+		NSString *saves = [NSString stringWithUTF8String:config.save_dir];
+		if (!data || !work || !saves) {
+			problem = "The game's folders have no names.";
+			return false;
+		}
+		[fm removeItemAtPath:work error:nil];
+		NSError *error = nil;
+		if (![fm createDirectoryAtPath:work withIntermediateDirectories:YES attributes:nil error:&error]) {
+			problem = error.localizedDescription.UTF8String ?: "The work folder cannot be made.";
+			return false;
+		}
+		[fm createDirectoryAtPath:saves withIntermediateDirectories:YES attributes:nil error:nil];
+		int archives = 0;
+		for (NSString *name in [fm contentsOfDirectoryAtPath:data error:nil]) {
+			NSString *lower = name.lowercaseString;
+			if (!wanted(lower.UTF8String)) continue;
+			if ([fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:lower]
+			             withDestinationPath:[data stringByAppendingPathComponent:name]
+			                           error:nil])
+				++archives;
+		}
+		if (archives == 0 || ![fm fileExistsAtPath:[work stringByAppendingPathComponent:@"data.xp3"]]) {
+			problem = "There is no data.xp3 in the game folder.";
+			return false;
+		}
+		[fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:@"savedata"] withDestinationPath:saves error:nil];
+		if (config.hook_path && *config.hook_path) {
+			NSString *hook = [NSString stringWithUTF8String:config.hook_path];
+			if (hook && [fm copyItemAtPath:hook toPath:[work stringByAppendingPathComponent:hook.lastPathComponent] error:nil])
+				e.hook_name = hook.lastPathComponent.UTF8String;
+		}
+		if (config.font_path && *config.font_path) {
+			NSString *font = [NSString stringWithUTF8String:config.font_path];
+			if (font) [fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:@"default.ttf"] withDestinationPath:font error:nil];
+		}
+		return true;
+	}
+}
+
+// Runs TJS in the game; false when the game is not there or the script threw.
+bool evaluate(const std::string &script, std::string &out) {
+	std::vector<char> buffer(size_t(1) << 18);
+	int status = shiorikrkr_eval(script.c_str(), buffer.data(), uint32_t(buffer.size()));
+	out = buffer.data();
+	return status == 0;
+}
+
+// The hook is run as soon as the game's window object exists, which is before
+// the first text; until then every frame asks.
+void install_hook(OreEngine &e) {
+	if (e.hooked || e.hook_name.empty() || e.hook_tries > 1800) return;
+	++e.hook_tries;
+	std::string out;
+	if (!evaluate("typeof(global.kag)", out) || out != "Object") return;
+	bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.hook_name + "\"); global.__mine.version", out);
+	e.hooked = true;
+	if (ran) ore::log_info("mining hook: version %s", out.c_str());
+	else ore::log_info("mining hook: not running (%s)", out.c_str());
+}
+
+void take_picture(OreEngine &e) {
+	shiorikrkr_frame_t frame = {};
+	if (!shiorikrkr_frame(&frame) || !frame.pixels || frame.width <= 0 || frame.height <= 0) return;
+	e.width = frame.width;
+	e.height = frame.height;
+	e.serial = frame.serial;
+	if (frame.format == SHIORIKRKR_FRAME_BGRA && frame.pitch == frame.width * 4) {
+		e.pixels = frame.pixels;
+		return;
+	}
+	e.converted.resize(size_t(frame.width) * size_t(frame.height) * 4);
+	const bool bgra = frame.format == SHIORIKRKR_FRAME_BGRA;
+	for (int y = 0; y < frame.height; ++y) {
+		const uint8_t *from = frame.pixels + size_t(y) * size_t(frame.pitch);
+		uint8_t *to = e.converted.data() + size_t(y) * size_t(frame.width) * 4;
+		for (int x = 0; x < frame.width; ++x, from += 4, to += 4) {
+			to[0] = bgra ? from[0] : from[2];
+			to[1] = from[1];
+			to[2] = bgra ? from[2] : from[0];
+			to[3] = 255;
+		}
+	}
+	e.pixels = e.converted.data();
+}
+
+// A place of the picture as the engine takes it: 0...1 on each axis.
+void place(const OreEngine &e, float &x, float &y) {
+	int32_t w = 0, h = 0;
+	shiorikrkr_canvas_size(&w, &h);
+	if (w <= 0 || h <= 0) w = e.width > 0 ? e.width : 800, h = e.height > 0 ? e.height : 600;
+	x = (float(e.mouse_x) + 0.5f) / float(w);
+	y = (float(e.mouse_y) + 0.5f) / float(h);
+}
+
+bool takes_input(const OreEngine *e) {
+	return e && e->started && !e->quit && !e->hold && !e->paused;
+}
+
+void put16(std::string &out, uint32_t v) {
+	out.push_back(char(v & 0xff));
+	out.push_back(char((v >> 8) & 0xff));
+}
+
+void put32(std::string &out, uint32_t v) {
+	put16(out, v & 0xffff);
+	put16(out, v >> 16);
+}
+
+// A line's voice as the game plays it, as a WAV file: the engine decodes
+// whatever format the game keeps it in, and the kit's host makes of the WAV
+// what Anki plays (kit/apple/apple_kit_host.mm).
+std::string voice_wav(const std::string &storage) {
+	if (storage.empty()) return {};
+	int16_t *samples = nullptr;
+	uint32_t frames = 0, rate = 0, channels = 0;
+	if (shiorikrkr_decode_sound(storage.c_str(), &samples, &frames, &rate, &channels) != 0 || !samples) return {};
+	std::string wav;
+	if (frames > 0 && channels > 0 && channels <= 2) {
+		const uint32_t bytes = frames * channels * 2;
+		wav.reserve(44 + bytes);
+		wav += "RIFF";
+		put32(wav, 36 + bytes);
+		wav += "WAVEfmt ";
+		put32(wav, 16);
+		put16(wav, 1);
+		put16(wav, channels);
+		put32(wav, rate);
+		put32(wav, rate * channels * 2);
+		put16(wav, channels * 2);
+		put16(wav, 16);
+		wav += "data";
+		put32(wav, bytes);
+		wav.append(reinterpret_cast<const char *>(samples), bytes);
+	}
+	shiorikrkr_free(samples);
+	return wav;
+}
+
+// The picture as it stands, as a JPEG.
+std::string picture_jpeg(const OreEngine &e) {
+	if (!e.pixels || e.width <= 0 || e.height <= 0) return {};
+	// The picture's bytes are B, G, R, A: on these machines that is the 32-bit pixel the kit takes.
+	std::vector<uint32_t> pixels(size_t(e.width) * size_t(e.height));
+	memcpy(pixels.data(), e.pixels, pixels.size() * 4);
+	std::vector<uint8_t> jpeg = ore::mining_jpeg(pixels.data(), e.width, e.height, 85);
+	return std::string(reinterpret_cast<const char *>(jpeg.data()), jpeg.size());
+}
+
+}  // namespace
+
+extern "C" {
+
+OreEngine *ore_create(const OreConfig *config, char *err, int err_len) {
+	if (!config || !config->data_dir || !config->save_dir || !config->work_dir) {
+		say(err, err_len, "The game was given no folders.");
+		return nullptr;
+	}
+	if (running) {
+		say(err, err_len, "The game is running already.");
+		return nullptr;
+	}
+	OreEngine *e = new OreEngine;
+	std::string problem;
+	if (!lay_out(*config, *e, problem)) {
+		say(err, err_len, problem);
+		delete e;
+		return nullptr;
+	}
+	// The patch's scripts take their phone path when the system names itself as one: saves in
+	// the game's own folder, no questions about folders, the plugins a phone runtime has.
+	const char *arguments[] = {"-osname=iPhone OS"};
+	shiorikrkr_config_t engine = {};
+	engine.struct_size = sizeof engine;
+	engine.game_root = config->work_dir;
+	engine.exe_name = "Fate.exe";
+	engine.arguments = arguments;
+	engine.argument_count = 1;
+	engine.log = engine_log;
+	engine.log_context = e;
+	engine.message = engine_message;
+	engine.message_context = e;
+	int status = shiorikrkr_start(&engine);
+	if (status != SHIORIKRKR_OK) {
+		std::string text = "The game did not start";
+		if (status == SHIORIKRKR_ERROR_STATE) text += " (the engine runs one game for each start of the app: close the app and open it again)";
+		if (!e->error.empty()) text += ": " + e->error;
+		else if (!e->log.empty()) text += ": " + e->log.back();
+		say(err, err_len, text + ".");
+		delete e;
+		return nullptr;
+	}
+	e->error.clear();
+	e->started = true;
+	running = e;
+	return e;
+}
+
+void ore_destroy(OreEngine *e) {
+	if (!e) return;
+	if (e->started) shiorikrkr_stop();
+	if (running == e) running = nullptr;
+	delete e;
+}
+
+int ore_frame(OreEngine *e, int64_t) {
+	if (!e || !e->started) return -1;
+	if (e->quit) return 1;
+	// A frame that waits for a message box's answer is still running.
+	if (e->paused || e->asking) return 0;
+	if (!shiorikrkr_tick()) {
+		e->quit = true;
+		return 1;
+	}
+	install_hook(*e);
+	take_picture(*e);
+	return 0;
+}
+
+const char *ore_last_error(OreEngine *e) {
+	return e ? e->error.c_str() : "";
+}
+
+const uint8_t *ore_framebuffer(OreEngine *e, int *width, int *height) {
+	if (!e || !e->pixels) return nullptr;
+	if (width) *width = e->width;
+	if (height) *height = e->height;
+	return e->pixels;
+}
+
+uint64_t ore_frame_serial(OreEngine *e) {
+	return e ? e->serial : 0;
+}
+
+void ore_mouse_move(OreEngine *e, int x, int y) {
+	if (!e) return;
+	e->mouse_x = x;
+	e->mouse_y = y;
+	if (!takes_input(e)) return;
+	float px = 0, py = 0;
+	place(*e, px, py);
+	shiorikrkr_pointer(SHIORIKRKR_POINTER_MOVED, px, py, SHIORIKRKR_BUTTON_LEFT);
+}
+
+void ore_mouse_button(OreEngine *e, int button, int down) {
+	// A button that went down before the popup opened still comes up.
+	if (!e || !e->started || e->quit || (down && !takes_input(e))) return;
+	float px = 0, py = 0;
+	place(*e, px, py);
+	shiorikrkr_pointer(down ? SHIORIKRKR_POINTER_DOWN : SHIORIKRKR_POINTER_UP, px, py,
+	                   button == 1 ? SHIORIKRKR_BUTTON_RIGHT : button == 2 ? SHIORIKRKR_BUTTON_MIDDLE : SHIORIKRKR_BUTTON_LEFT);
+}
+
+void ore_mouse_wheel(OreEngine *e, int delta) {
+	if (!takes_input(e)) return;
+	float px = 0, py = 0;
+	place(*e, px, py);
+	shiorikrkr_wheel(float(delta) / 120.0f, px, py);
+}
+
+void ore_key(OreEngine *e, int vk, int down) {
+	if (!e || !e->started || e->quit || (down && !takes_input(e))) return;
+	shiorikrkr_key(vk, down ? 1 : 0);
+}
+
+void ore_set_ui_callbacks(OreEngine *e, void *ctx, OreDialogCallback dialog) {
+	if (!e) return;
+	e->ui_ctx = ctx;
+	e->dialog = dialog;
+}
+
+void ore_answer_dialog(OreEngine *e, int result) {
+	if (!e) return;
+	e->answer = result;
+	e->asking = false;
+}
+
+void ore_set_paused(OreEngine *e, int paused) {
+	if (e) e->paused = paused != 0;
+}
+
+void ore_app_opened_with(const char *link) {
+	if (link && *link) ore::AppReturns::shared().opened_with(link);
+}
+
+// ---- mining in the game (api/ore_kit.h): the functions that take the game ----
+
+void ore_set_kit(OreEngine *e, OreKit *kit) {
+	if (e) e->kit = kit;
+}
+
+int ore_text_tap(OreEngine *e, int x, int y, char **json) {
+	*json = nullptr;
+	if (!e || !e->started || e->quit || !e->hooked || !e->kit || !e->kit->kit->direct()) return 0;
+	std::string out;
+	if (!evaluate("global.__mine.tap(" + std::to_string(x) + "," + std::to_string(y) + ")", out)) return 0;
+	ore::json::Value tap;
+	if (!ore::json::parse(out, tap) || !tap.is_object()) return 0;
+	if (int(tap.number("hit")) != 1) return 0;
+
+	// The line is handed to the kit with its voice and the picture. The same line tapped
+	// again is the same line: its voice and picture are there.
+	const std::string sentence = tap.str("sentence");
+	const std::string key = tap.str("page") + "\n" + std::to_string(int(tap.number("start"))) + "\n" + tap.str("voice");
+	if (!e->captured_id || key != e->captured) {
+		ore::KitLine line;
+		line.sentence = sentence;
+		line.voice = voice_wav(tap.str("voiceFile"));
+		if (!line.voice.empty()) line.voice_ending = "wav";
+		line.picture = picture_jpeg(*e);
+		ore::log_info("mining: line held for the popup, voice %s (%zu bytes), picture %zu bytes",
+		              tap.str("voiceFile").empty() ? "-" : tap.str("voiceFile").c_str(), line.voice.size(), line.picture.size());
+		e->captured = key;
+		e->captured_id = e->kit->kit->set_line(std::move(line));
+	}
+
+	ore::json::Value page = ore::json::Value::object();
+	page.set("line", e->captured_id);
+	page.set("text", tap.str("text"));
+	page.set("index", int(tap.number("index")));
+	page.set("rects", tap["rects"]);
+	page.set("sentence", sentence);
+	page.set("speaker", "");
+	page.set("box", tap["box"]);
+	page.set("screen", tap["screen"]);
+	std::string text = ore::json::write(page);
+	*json = static_cast<char *>(malloc(text.size() + 1));
+	if (!*json) return 0;
+	memcpy(*json, text.c_str(), text.size() + 1);
+	return 1;
+}
+
+// While the popup is open the game stands at its click wait: no input reaches
+// it. Its frames go on, so what moves keeps moving and what sounds goes on
+// sounding.
+void ore_set_reading_hold(OreEngine *e, int hold) {
+	if (e) e->hold = hold != 0;
+}
+
+}  // extern "C"

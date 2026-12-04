@@ -1,0 +1,70 @@
+/* C interface of the game for the Swift app.
+
+   The game runs on KiriKit's engine (ShioriKrkr.framework, engine/README.md);
+   this is the thin layer over it that the app's screens are written against.
+   It keeps the names of the Oretsuba port's interface, which the app's
+   screens and the mining kit (api/ore_kit.h) come from.
+
+   Every function is called on the main thread, as the engine wants it. */
+#ifndef ORE_API_H
+#define ORE_API_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct OreEngine OreEngine;
+
+typedef struct OreConfig {
+	const char *data_dir;  /* the folder with the game's archives (data.xp3 ...) */
+	const char *save_dir;  /* writable folder for saves and settings */
+	const char *work_dir;  /* writable folder the game is laid out in: links to the archives, the saves, the hook */
+	const char *hook_path; /* the mining hook (hook/fate_mining.tjs), or NULL */
+	const char *font_path; /* a font for text the game draws without one of its own, or NULL */
+} OreConfig;
+
+/* Starts the game. Returns NULL on failure with a UTF-8 message in err. One
+   game runs at a time. */
+OreEngine *ore_create(const OreConfig *config, char *err, int err_len);
+void ore_destroy(OreEngine *engine);
+
+/* Runs one frame. Returns 0 to keep going, 1 when the game has quit, -1 on a
+   failure (see ore_last_error). */
+int ore_frame(OreEngine *engine, int64_t now_ms);
+const char *ore_last_error(OreEngine *engine);
+
+/* The game's picture as BGRA, rows of width * 4 bytes, valid until the next
+   ore_frame. NULL before the first one. */
+const uint8_t *ore_framebuffer(OreEngine *engine, int *width, int *height);
+/* Changes whenever the picture did. */
+uint64_t ore_frame_serial(OreEngine *engine);
+
+/* Input in the pixels of the game's picture. */
+void ore_mouse_move(OreEngine *engine, int x, int y);
+void ore_mouse_button(OreEngine *engine, int button /*0 left,1 right,2 middle*/, int down);
+void ore_mouse_wheel(OreEngine *engine, int delta /* +120 = away from the user */);
+/* Windows virtual-key codes (VK_RETURN=0x0D, VK_CONTROL=0x11, ...). */
+void ore_key(OreEngine *engine, int vk, int down);
+
+/* A message box the game asks for (called inside ore_frame). kind: 0 = OK,
+   1 = Yes/No. The frame waits until the app has answered with
+   ore_answer_dialog (1 = OK/Yes, 0 = No). */
+typedef void (*OreDialogCallback)(void *ctx, const char *utf8_text, int kind);
+void ore_set_ui_callbacks(OreEngine *engine, void *ctx, OreDialogCallback dialog);
+void ore_answer_dialog(OreEngine *engine, int result);
+
+/* App lifecycle: a paused game runs no frames. */
+void ore_set_paused(OreEngine *engine, int paused);
+
+/* Cards for the Anki app on the same device (docs/ANKI_APPS.md). AnkiMobile
+   answers by opening this app with a link of the app's own scheme: pass every
+   link the app is opened with here (UTF-8). Any thread. */
+void ore_app_opened_with(const char *link);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

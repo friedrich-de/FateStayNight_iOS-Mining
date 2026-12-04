@@ -1,0 +1,48 @@
+# Game data: players bring their own game
+*.xp3
+*.XP3
+*.tcw
+*.ksd
+*.kdt
+savedata/
+# Credentials and private notes
+mining.txt
+Claude.md
+CLAUDE.md
+.env
+*.env
+.env.*
+.team
+app/.team
+# Build products and what the build fetches
+engine/Vendor/
+build/
+DerivedData/
+*.xcodeproj/
+*.ipa
+.DS_Store
+__pycache__/
+.venv/
+node_modules/
+
+# Local instructions, signing material and credentials
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+*.pem
+*.key
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.xcuserstate
+xcuserdata/
+# Original executables and extracted game assets
+*.exe
+*.EXE
+*.dll
+*.DLL
+*.ogg
+*.OGG
+*.mpg
+*.MPG
+*.ks
+*.KS

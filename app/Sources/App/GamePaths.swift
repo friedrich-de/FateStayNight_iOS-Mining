@@ -1,0 +1,79 @@
+import Foundation
+
+/// Where the app finds the player's game files and keeps its own.
+///
+/// The game folder (the installed game's folder with data.xp3 and the other
+/// archives) is copied into the app's Documents: with Finder's file sharing,
+/// the Files app, or the import in the launcher. Saves live in Application
+/// Support, and so does the folder the game is laid out in for the engine.
+enum GamePaths {
+    static let fileManager = FileManager.default
+
+    static var documents: URL {
+        fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    static var applicationSupport: URL {
+        let url = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// Saves and the game's settings.
+    static var saves: URL {
+        let url = applicationSupport.appendingPathComponent("Saves", isDirectory: true)
+        try? fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// The folder the engine is given: links to the archives, the saves and the
+    /// hook. Made anew at every start of the game.
+    static var work: URL {
+        applicationSupport.appendingPathComponent("Game", isDirectory: true)
+    }
+
+    /// The archives the Japanese game is made of. Without one of them the game
+    /// does not run.
+    static let neededArchives = ["data", "patch", "bgimage", "fgimage", "image", "etc", "rule", "sound", "bgm",
+                                 "voice", "video"].map { $0 + ".xp3" }
+
+    /// Whether a file of the game folder is one the app uses: the archives,
+    /// without the two English ones (this is the Japanese game) and without
+    /// the high-resolution pictures and newer opening films, which the engine
+    /// cannot show yet.
+    static func isUsed(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        guard lower.hasSuffix(".xp3") else { return false }
+        return !lower.hasPrefix("patch_lang_") && !lower.hasPrefix("patch_hd") && lower != "patch_op.xp3"
+    }
+
+    /// The folder holding data.xp3, searched a few levels deep.
+    static func findGameFolder() -> URL? {
+        search(documents, depth: 3, where: { hasFile($0, named: "data.xp3") })
+    }
+
+    /// The needed archives a game folder lacks.
+    static func missingArchives(in folder: URL) -> [String] {
+        let there = names(in: folder)
+        return neededArchives.filter { !there.contains($0) }
+    }
+
+    private static func search(_ dir: URL, depth: Int, where match: (URL) -> Bool) -> URL? {
+        if match(dir) { return dir }
+        guard depth > 0, let items = try? fileManager.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return nil }
+        for item in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let isDir = (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if isDir, let found = search(item, depth: depth - 1, where: match) { return found }
+        }
+        return nil
+    }
+
+    private static func names(in dir: URL) -> [String] {
+        ((try? fileManager.contentsOfDirectory(atPath: dir.path)) ?? []).map { $0.lowercased() }
+    }
+
+    private static func hasFile(_ dir: URL, named name: String) -> Bool {
+        names(in: dir).contains(name)
+    }
+}
