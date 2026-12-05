@@ -6,9 +6,9 @@
 |---|---|
 | `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`, and the krkr2 core KiriKit fetches, with `engine/patches/krkr2.patch`. Everything it fetches and builds goes to `engine/Vendor` (not in git). |
 | `kit/` | The mining kit: dictionaries, Anki, the popup's page (see [MINING.md](MINING.md)). |
-| `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode, and in that mode the window of a film, which the patch sizes a film through), `fate_mining.tjs` (the script that knows the game's page) and `fate_autosave.tjs` (auto save and continue, [AUTOSAVE.md](AUTOSAVE.md)). |
+| `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode, in that mode the window of a film, which the patch sizes a film through, and [the furigana](#the-furigana)), `fate_mining.tjs` (the script that knows the game's page), `fate_touch.tjs` ([the game's sliders under a finger](#the-sliders-under-a-finger)), `fate_autosave.tjs` (auto save and continue) and `fate_choices.tjs` (a save at every choice; both in [AUTOSAVE.md](AUTOSAVE.md)). |
 | `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. |
-| `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the starts that check auto save and continue (`tools/autosave`), the popup page's test stage (`tools/mining_page`). |
+| `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the starts that check auto save and continue (`tools/autosave`), the driver that checks the save at every choice (`tools/choices`), the popup page's test stage (`tools/mining_page`). |
 
 ### What the patches to the engine change
 
@@ -33,6 +33,31 @@
   a pointer it is not given, and began each row one pixel early. KiriKit hands these operations to that software
   copy, so the game crashed wherever it mirrors a picture: in nine scenes, days 14 and 15 of one route among them.
   The copy now writes to its target and mirrors in place where source and target are the same.
+
+### The sliders under a finger
+
+The game's sliders are made for a mouse: a knob of 11 by 20 pixels that is pressed and pulled, and a click on the
+bar beside it does nothing. Where a finger comes down, the app asks `ore_touch_knob`
+(`app/Sources/Native/api/ore_api.h`), which asks `global.__touch.knob(x, y, pw, ph)` of `hook/fate_touch.tjs`:
+whether the finger is on a slider (a `SliderLayer`) or within 12 pixels of its bar, on the plain ground the slider
+lies on. When it is, the app presses the mouse on the middle of the knob and moves it to the finger, and on with the
+finger until that is lifted, so a tap on the bar puts the knob there. The knob of a scroll bar (a
+`ScrollSliderLayer`) is taken the same way when the finger is on the knob itself. Such a finger is no tap, hold or
+swipe (`GameViewController`, the touches methods).
+
+The mining hook answers that no text is being read while the game's menu is open (`kag.leftClickHook` is set for
+as long as it shows) or while a layer above the text is fully transparent, so a tap on a menu or a slider is not
+taken for a tap on the word behind it.
+
+### The furigana
+
+The game draws a reading two pixels deep in the row of its word (one in its smaller fonts). With the PC's font
+that leaves a gap; with the system's font this engine draws the text in, the two touch. The end of
+`hook/fate_compat.tjs` (`global.__ruby`) wraps `drawRuby` of every message layer, and `kag.allocateMessageLayers`
+for the layers the game makes later, and draws the reading `global.__ruby.lift` (2) pixels of the game higher, to
+the left in vertical text. Two lines are 13 pixels apart and a reading is 12 high, so there is no room for more.
+The history draws its text and its readings by itself (`drawPage` through the layer's `drawText`): there the script
+wraps both, and lifts what a page draws in a font half as high as its text or smaller.
 
 ## Building
 
@@ -157,6 +182,36 @@ save it cannot read. [AUTOSAVE.md](AUTOSAVE.md#checks) says what has to hold in 
 `FSN_HARNESS` names another harness than the one `engine/build.sh macos` builds; `FSN_HD=1` runs the five starts
 with the patch's high-resolution pictures.
 
+### A save at every choice
+
+No script runs this one from end to end yet; the driver is run by hand on the Mac harness, with the game laid out
+as `tools/autosave/mac_check.py` lays it out (links to the archives and to the scripts in the base folder) and the
+scripts run in the app's order:
+
+```sh
+$H --base BASE --work WORK --exe Fate.exe --font FONT --frames 14000 --keydown 30:0x11 \
+    --eval '5:Scripts.execStorage(System.exePath + "fate_compat.tjs"), 1' \
+    --eval '6:Scripts.execStorage(System.exePath + "fate_mining.tjs"), 1' \
+    --eval '7:Scripts.execStorage(System.exePath + "fate_touch.tjs"), 1' \
+    --eval '10:Scripts.execStorage(System.exePath + "fate_choices.tjs"), global.__choice.start()' \
+    --eval '120:global.__choice.start()' --eval '480:global.__choice.start()' --eval '900:global.__choice.start()' \
+    --eval "12:global.__choiceCheckOpen = 'セイバールート一日目-09.ks', global.__choiceCheckWant = 2, global.__choiceCheckQuit = 1, Scripts.execStorage(System.exePath + 'fate_choices_check.tjs'), 1" \
+    -- '-osname=iPhone OS'
+```
+
+(The app asks `global.__choice.start()` every frame until it answers 1; here a few frames stand in for that.)
+The log then has one line for each choice, `CHOICE-CHECK choice N | <flow chart file>:<step> | <state>`, with the
+script's state as JSON (the save's file number in `last`, the milliseconds it took in `took`), the line of the
+load, and `CHOICE-CHECK end: after the load the first choice stands again`. An eval of several statements runs the
+first one only, so they are written as one expression with commas. To see the pages full, make them small before
+the first choice (`global.__choice.count = 3`); to make a save the player's, change the time the game noted for it
+(`global.kag.bookMarkEpochDates[101] = 1`).
+
+Things that cost time here: a scene's name needs its `.ks`; the patch's function opens scenes of the flow chart
+only (not the prologue), and only once the title really stands, which with Ctrl held from frame 30 is before
+frame 2700; a link in the base folder that points nowhere keeps the engine from laying the game out
+("Member "__t" does not exist"); `kag.conductor.curLine` is not the line's number in the file.
+
 ### The app in the Simulator
 
 Debug builds read two environment variables:
@@ -185,3 +240,6 @@ DATA=$(xcrun simctl get_app_container booted org.local.fatestaynight.player data
 SIMCTL_CHILD_FSN_AUTOSTART=1 SIMCTL_CHILD_FSN_KIT_CALLS=calls.json \
     xcrun simctl launch --console-pty booted org.local.fatestaynight.player
 ```
+
+A finger is the mouse in the Simulator's window (`cliclick c:X,Y` from outside). A drag needs steps between the
+press and the release, and time between them, or the app sees no swipe: `cliclick -w 60 dd:X,Y dm:X,Y ... du:X,Y`.

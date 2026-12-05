@@ -21,12 +21,13 @@ installed, and you bring its folder onto the device yourself. The app plays the 
   [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining): dictionaries in
   [Yomitan](https://yomitan.wiki/dictionaries/)'s format, looking words up with their inflections undone, cards through
   an AnkiConnect or straight into AnkiMobile, and the dictionary popup's page.
-* **Three scripts** run beside the game's own ([hook/](hook/)), and the game's archives are not changed.
+* **Five scripts** run beside the game's own ([hook/](hook/)), and the game's archives are not changed.
   `fate_mining.tjs` knows the page as it stands: every character with its place, where each line ends, and which
   voice belongs to it. `fate_compat.tjs` gives the game's window a few members the patch's scripts read but only
-  define in their high-resolution mode (without them the game stops in the prologue), and, where that mode runs,
-  the one member a film of this engine lacks for it.
-  `fate_autosave.tjs` keeps the reader's place ([docs/AUTOSAVE.md](docs/AUTOSAVE.md)).
+  define in their high-resolution mode (without them the game stops in the prologue), where that mode runs
+  the one member a film of this engine lacks for it, and draws the furigana a little higher, clear of the word.
+  `fate_touch.tjs` finds the game's sliders for a finger. `fate_autosave.tjs` keeps the reader's place and
+  `fate_choices.tjs` saves at every choice ([docs/AUTOSAVE.md](docs/AUTOSAVE.md)).
 * **The app** ([app/](app/)) is the launcher, the game's screen and the layer between the three.
 
 ## Supported devices
@@ -94,10 +95,14 @@ Once the launcher says "Game files found", the game can be started.
 A finger that rests half a second opens the menu; skipping takes two fingers, so it does not happen by accident.
 The launcher lists the same under "Controls".
 
+The sliders of the game's settings, the volumes among them, follow a finger: a tap on a slider's bar puts the
+knob there, and a finger that is pulled takes the knob along.
+
 Game controllers work too: A confirms, B opens the menu, the right trigger skips, up and down on the D-pad scroll.
 
 With [mining in the game](docs/MINING.md) turned on, a tap on a word of the text shows the dictionary. The game's
-text fills the screen, so to read on, tap where no text stands, or use Enter, the wheel or a controller.
+text fills the screen, so to read on, tap where no text stands, or use Enter, the wheel or a controller. While the
+game's menu is open, a tap is the menu's and shows no dictionary.
 
 ## Auto save and continue
 
@@ -105,6 +110,14 @@ With the launcher's switch "Auto save and continue" on, as it is unless you turn
 every page you read and when you leave the app, without a sound, into a slot of its own that the game's menus do
 not show. The next start goes on at the beginning of the page you were reading: the start button then reads
 "Continue". Your own saves are not touched. [docs/AUTOSAVE.md](docs/AUTOSAVE.md) has the details.
+
+## A save at every choice
+
+With the launcher's switch "Save at every choice" on, as it is unless you turn it off, the game writes a save of
+its own kind whenever it shows a choice, so you can go back to any choice of the story without having saved there.
+These saves are on the game's Save and Load screens, on pages 6 to 15, with a note that begins "Auto:" and names
+the answers. They only take places that are empty and never one of your saves; pages 1 to 5 stay yours alone.
+[docs/AUTOSAVE.md](docs/AUTOSAVE.md#a-save-at-every-choice) has the details.
 
 ## High-resolution pictures
 

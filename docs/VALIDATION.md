@@ -1,6 +1,6 @@
 # What was checked
 
-State of 5 December 2026, pre-release 0.1 (build 0.1.7). The game is the Japanese game of the Ultimate Edition patch
+State of 5 December 2026, pre-release 0.1 (build 0.1.9). The game is the Japanese game of the Ultimate Edition patch
 v1.1.5 (the eleven archives the README names), from a player's own copy.
 
 ## Checked
@@ -103,12 +103,46 @@ Option key): a finger held for a second opens the game's menu, and lifting it is
 closes the menu again; two fingers held for three and a half seconds skip through the pages for as long as they are
 held, and lifting them opens no menu; taps read on as before. The launcher lists the controls.
 
+**The sliders under a finger** and the dictionary under the game's menu, as build 0.1.8 has them, in the Simulator
+with the high-resolution pictures on, the mouse standing in for a finger: in the game's settings a tap on the bar of
+the music's volume puts the knob there (the game then says 30), and a finger pulled along the bar of the effects'
+volume takes the knob with it. A tap on 稲妻 shows the dictionary; with the game's menu open over the text the same
+tap shows none and is the menu's; with the menu closed again it shows the dictionary as before.
+
+**A save at every choice** ([AUTOSAVE.md](AUTOSAVE.md#a-save-at-every-choice)), as build 0.1.8 has it:
+
+* On KiriKit's Mac harness, with `tools/choices/fate_choices_check.tjs`: a scene of the first day is opened and
+  fast-forwarded. At its choice (three answers) the game writes a save to place 101 in 17 ms, with the note
+  "Auto: " and the three answers; the first answer is taken, and the next choice, on the third day, is saved to
+  place 102. The save of the first choice is then loaded: the first choice stands again, and is saved to place
+  103. A second run on the same saves, with the pages made three places small and the save at place 102 made the
+  player's (another time noted for it): the first choice, which is the one saved last, takes its own place again;
+  the next finds no place empty and is written over the oldest save of a choice; the player's is left as it is
+  (7 to 23 ms a save).
+* In the Simulator, with those saves in the app: page 6 of the game's Load screen shows them, each with its
+  picture and, below, its name, time and note; one is loaded from there, and the game comes back and shows the
+  choice. The launcher's card "Your place in the story" has the switch with its text, and the app's log says that
+  the script tied itself to the game at once.
+
+**The furigana**, as build 0.1.9 has them, on KiriKit's Mac harness, with and without the high-resolution
+pictures, on pictures of the screen enlarged: a reading on the first line of a page (一成) and one on a later line
+(柳洞一成) stand clear of the word below and of the line above, where before the outlines of reading and word
+ran into each other; three and four pixels higher were tried too and left it too near the line above. In the
+history a reading (衛宮) stands clear of its word the same way, and the page is otherwise as it was. In the
+Simulator the history of build 0.1.9 opens with a swipe and shows its page.
+
 ## Not checked yet
 
 * **A real iPhone or iPad**: sound by ear, speed, memory, heat, a long session. The game was reported from an
   iPhone as running, with the game folder copied in through the Files app (build 0.1.4).
 * **Auto save and the touch controls on a device**: real fingers, and the system ending the app while it is in the
   background. In the Simulator the app was ended from outside after it had left the screen.
+* **The sliders, the save at every choice and the furigana on a device.** The sliders were tried with a mouse, not
+  a finger, and of the sliders the two volumes; the knob of a scroll bar was not tried. No choice was reached by
+  reading in the app: the saves were written on the Mac harness in fast-forward, and of the three one has the
+  picture of a logo where the other two show the choice's answers, which was not looked into. The furigana were
+  looked at in the game's main font; the smaller fonts of the interludes and the night scenes, and vertical
+  text, were not.
 * **The high-resolution pictures on a device**: speed, memory and heat with the larger pictures, and adding the
   file to the game folder in the Files app. Whether an opening film plays with them was not tried either: the
   pass over all scenes fast-forwards past the films.
@@ -135,6 +169,8 @@ held, and lifting them opens no menu; taps read on as before. The launcher lists
 * The newer opening films (`patch_op.xp3`) are H.264, which the engine's film decoder does not have; the app leaves
   that archive out. Whether the original films in `video.xp3` play was not tried.
 * The text of a choice cannot be looked up: a tap on a choice takes it.
+* Two lines of the text are 13 pixels apart and a reading is 12 high: the furigana stand clear of their word and
+  of the line above by a pixel or two, and cannot be given more without changing where the pages break.
 * The patch's switches that live in the PC version's menu bar (soundtrack version and others) have no place in the
   app yet.
 * After an ending, or after "Return Top", the auto save still holds the last page of the story, and "Continue"

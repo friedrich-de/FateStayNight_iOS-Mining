@@ -1,4 +1,4 @@
-# Auto save and continue
+# Auto save and continue, and a save at every choice
 
 With the launcher's switch **Auto save and continue** on (it is on unless turned off), the game keeps the reader's
 place by itself:
@@ -80,3 +80,35 @@ driver inside the game that reads and reports.
 | `broken` | The save's file is made unreadable: the game comes to its title. |
 
 [VALIDATION.md](VALIDATION.md) says what these and the runs in the Simulator found.
+
+## A save at every choice
+
+With the launcher's switch **Save at every choice** on (it is on unless turned off), the game writes a save by
+itself whenever it shows a choice. Unlike the auto save above, this is one of the game's own saves, on its Save and
+Load screens like any other, so the reader can go back to any choice of the story without having saved there.
+
+* **Where they go.** The game's screens show 300 places for saves, 20 a page on 15 pages. The saves of the choices
+  take the places 101 to 300, pages 6 to 15, and of those only places that are empty: no save of the player's is
+  written over, wherever it lies, and pages 1 to 5 are the player's alone. When no place on those pages is empty,
+  the oldest save of a choice is written over, so the pages hold the last 200 choices (the whole story has 111).
+  A save the player has locked on the game's screen, or has moved to pages 1 to 5, is the player's from then on.
+  The same choice shown again right after (a save of it was loaded) takes its own place again.
+* **What a save holds.** It is the game's own save and comes back as any save does: at the beginning of the last
+  page before the choice; one tap, and the choice is there. Its picture shows the choice, and its note names the
+  answers ("Auto: ... / ..."). It is written without the game's way back through the pages read before, which
+  makes it a twentieth of the size (about 100 kB).
+
+With the switch off the game writes none; the saves that are there stay, as the player's own do.
+
+`hook/fate_choices.tjs` is the script, run after the others (`OreConfig.choices_path`, `GamePaths.savesChoices`).
+The app calls `global.__choice.start()` every frame until it answers 1: the script ties itself to the step of the
+game's flow chart, whose answer 2 says that a choice is shown, and to the end of the fade the choice's buttons come
+in with, so the save's picture shows the choice. The save is `kag.saveBookMark(place, false)` with the note set
+before it. Which saves are the script's is kept in the game's own settings file (`sf.autoChoiceSaves`: for each its
+file number, the choice, and the time the game noted for it); a place the player has saved to since has another
+time and is left alone. `global.__choice.state()` says where it stands, as JSON.
+
+`tools/choices/fate_choices_check.tjs` is the check's driver inside the game, for KiriKit's Mac harness: it opens a
+scene that ends in a choice, fast-forwards, notes at every choice what the script says, takes the first answer, and
+at the choice it is told to stop at loads the save of the first choice instead, after which that first choice has to
+stand again ([DEVELOPING.md](DEVELOPING.md#a-save-at-every-choice)).
