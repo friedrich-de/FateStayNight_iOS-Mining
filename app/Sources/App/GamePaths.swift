@@ -51,14 +51,30 @@ enum GamePaths {
     static let neededArchives = ["data", "patch", "bgimage", "fgimage", "image", "etc", "rule", "sound", "bgm",
                                  "voice", "video"].map { $0 + ".xp3" }
 
+    /// The patch's first set of high-resolution pictures (1280x960), 1.6 GB. The
+    /// game runs without it; with it, and the player's word, it shows them.
+    static let hdArchive = "patch_hd.xp3"
+
     /// Whether a file of the game folder is one the app uses: the archives,
-    /// without the two English ones (this is the Japanese game) and without
-    /// the high-resolution pictures and newer opening films, which the engine
-    /// cannot show yet.
+    /// without the two English ones (this is the Japanese game), without the
+    /// larger sets of high-resolution pictures, and without the newer opening
+    /// films, which the engine cannot show yet.
     static func isUsed(_ name: String) -> Bool {
         let lower = name.lowercased()
         guard lower.hasSuffix(".xp3") else { return false }
-        return !lower.hasPrefix("patch_lang_") && !lower.hasPrefix("patch_hd") && lower != "patch_op.xp3"
+        if lower.hasPrefix("patch_hd") { return lower == hdArchive }
+        return !lower.hasPrefix("patch_lang_") && lower != "patch_op.xp3"
+    }
+
+    /// Whether a game folder has the high-resolution pictures.
+    static func hasHD(in folder: URL) -> Bool {
+        names(in: folder).contains(hdArchive)
+    }
+
+    /// The player's choice for them: on unless turned off.
+    static var wantsHD: Bool {
+        get { UserDefaults.standard.object(forKey: "hdPictures") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "hdPictures") }
     }
 
     /// The folder holding data.xp3, searched a few levels deep.

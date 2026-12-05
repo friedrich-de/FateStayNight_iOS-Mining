@@ -1,10 +1,60 @@
-The software copy of the engine's render manager, where a picture is mirrored
-(Layer.flipLR and Layer.flipUD): it wrote through a pointer that is not given
-with one source (a crash in KiriKit, which hands these operations to the
-software path) and began a row one pixel early. The copy now writes to its
-target, as the plain copy does, and mirrors in place where source and target
-are the same.
+This repository's changes to the krkr2 core KiriKit fetches.
 
+cpp/core/base/ScriptMgnIntf.cpp: the engine setting "ppvalues"
+("NAME=VALUE,NAME=VALUE") gives the script preprocessor values before the first
+script is read. The app turns the patch's high-resolution mode on with it
+(HD_MODE=1), which the patch's scripts otherwise do for Kirikiri Z alone.
+
+cpp/core/visual/RenderManager.cpp: the software copy of the render manager,
+where a picture is mirrored (Layer.flipLR and Layer.flipUD). It wrote through a
+pointer that is not given with one source (a crash in KiriKit, which hands these
+operations to the software path) and began a row one pixel early. The copy now
+writes to its target, as the plain copy does, and mirrors in place where source
+and target are the same.
+
+diff --git a/cpp/core/base/ScriptMgnIntf.cpp b/cpp/core/base/ScriptMgnIntf.cpp
+--- a/cpp/core/base/ScriptMgnIntf.cpp
++++ b/cpp/core/base/ScriptMgnIntf.cpp
+@@ -40,6 +40,9 @@
+ #include "BasicDrawDevice.h"
+ #include "BinaryStream.h"
+ #include "SysInitImpl.h"
++#include "ConfigManager/IndividualConfigManager.h"
++#include <cstdlib>
++#include <string>
+ #include "Application.h"
+ 
+ #include "RectItf.h"
+@@ -450,6 +453,29 @@
+ 
+     // add kirikiriz
+     //	TVPScriptEngine->SetPPValue( TJS_W("kirikiriz"), 1 );
++
++    // Preprocessor values for the game's scripts, from the engine setting
++    // "ppvalues" ("NAME=VALUE,NAME=VALUE"): what a script sets with @set,
++    // given before the first script is read.
++    {
++        const std::string given =
++            IndividualConfigManager::GetInstance()->GetValue<std::string>(
++                "ppvalues", "");
++        std::size_t at = 0;
++        while(at < given.size()) {
++            std::size_t end = given.find(',', at);
++            if(end == std::string::npos)
++                end = given.size();
++            const std::string one = given.substr(at, end - at);
++            const std::size_t eq = one.find('=');
++            if(eq != std::string::npos && eq > 0) {
++                const ttstr name(one.substr(0, eq).c_str());
++                TVPScriptEngine->SetPPValue(name.c_str(),
++                                            std::atoi(one.c_str() + eq + 1));
++            }
++            at = end + 1;
++        }
++    }
+ 
+     // set TJSGetRandomBits128
+     TJSGetRandomBits128 = TVPGetRandomBits128;
 diff --git a/cpp/core/visual/RenderManager.cpp b/cpp/core/visual/RenderManager.cpp
 --- a/cpp/core/visual/RenderManager.cpp
 +++ b/cpp/core/visual/RenderManager.cpp

@@ -41,6 +41,9 @@ struct OreEngine {
 	bool auto_on = false, resume = false, resuming = false;
 	int resume_tries = 0;
 
+	// Whether the game runs with the patch's high-resolution pictures (patch_hd.xp3 was given).
+	bool hd = false;
+
 	// The picture of the last frame, as the app takes it.
 	const uint8_t *pixels = nullptr;
 	std::vector<uint8_t> converted;
@@ -116,12 +119,14 @@ bool starts_with(const std::string &text, const char *start) {
 
 // Which of the game folder's files the engine is given. The Japanese game is
 // in eleven archives; of the patch's optional ones the two English ones are
-// left out (this is the Japanese game), and so are the high-resolution
-// pictures and the newer opening films, which this engine cannot show yet.
-bool wanted(const std::string &lower) {
+// left out (this is the Japanese game), and so are the newer opening films,
+// which this engine cannot show yet. Of the high-resolution pictures the
+// first set (patch_hd.xp3, 1280x960) is given when the player wants it; the
+// larger sets are left out.
+bool wanted(const std::string &lower, bool hd) {
 	if (!ends_with(lower, ".xp3")) return false;
 	if (starts_with(lower, "patch_lang_")) return false;
-	if (starts_with(lower, "patch_hd")) return false;
+	if (starts_with(lower, "patch_hd")) return hd && lower == "patch_hd.xp3";
 	if (lower == "patch_op.xp3") return false;
 	return true;
 }
@@ -148,11 +153,13 @@ bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
 		int archives = 0;
 		for (NSString *name in [fm contentsOfDirectoryAtPath:data error:nil]) {
 			NSString *lower = name.lowercaseString;
-			if (!wanted(lower.UTF8String)) continue;
+			if (!wanted(lower.UTF8String, config.hd != 0)) continue;
 			if ([fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:lower]
 			             withDestinationPath:[data stringByAppendingPathComponent:name]
-			                           error:nil])
+			                           error:nil]) {
 				++archives;
+				if ([lower isEqualToString:@"patch_hd.xp3"]) e.hd = true;
+			}
 		}
 		if (archives == 0 || ![fm fileExistsAtPath:[work stringByAppendingPathComponent:@"data.xp3"]]) {
 			problem = "There is no data.xp3 in the game folder.";
@@ -359,13 +366,16 @@ OreEngine *ore_create(const OreConfig *config, char *err, int err_len) {
 	e->resume = e->auto_lines > 0 && config->resume != 0;
 	// The patch's scripts take their phone path when the system names itself as one: saves in
 	// the game's own folder, no questions about folders, the plugins a phone runtime has.
-	const char *arguments[] = {"-osname=iPhone OS"};
+	// The patch's high-resolution mode is one its scripts turn on for Kirikiri Z alone, with a
+	// value of the script preprocessor; here the engine is told that value itself, and the
+	// scripts do the rest (a picture of 1280x960 over the game's own coordinates).
+	const char *arguments[] = {"-osname=iPhone OS", "-ppvalues=HD_MODE=1"};
 	shiorikrkr_config_t engine = {};
 	engine.struct_size = sizeof engine;
 	engine.game_root = config->work_dir;
 	engine.exe_name = "Fate.exe";
 	engine.arguments = arguments;
-	engine.argument_count = 1;
+	engine.argument_count = e->hd ? 2 : 1;
 	engine.log = engine_log;
 	engine.log_context = e;
 	engine.message = engine_message;
@@ -487,7 +497,11 @@ int ore_text_tap(OreEngine *e, int x, int y, char **json) {
 	*json = nullptr;
 	if (!e || !e->started || e->quit || !e->hooked || e->hook_name.empty() || !e->kit || !e->kit->kit->direct()) return 0;
 	std::string out;
-	if (!evaluate("global.__mine.tap(" + std::to_string(x) + "," + std::to_string(y) + ")", out)) return 0;
+	// The place is in the pixels of the picture; the hook counts in the game's own
+	// coordinates, which the high-resolution mode keeps at 800x600 under a larger picture.
+	if (!evaluate("global.__mine.tap(" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(e->width) + ","
+	              + std::to_string(e->height) + ")", out))
+		return 0;
 	ore::json::Value tap;
 	if (!ore::json::parse(out, tap) || !tap.is_object()) return 0;
 #if DEBUG

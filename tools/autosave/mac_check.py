@@ -6,7 +6,8 @@
 
 GAME is the game folder, OUT a folder for the runs' logs and the saves they share (it is made
 anew when the first run is among those asked for). FSN_HARNESS names another harness than the
-one engine/build.sh macos builds.
+one engine/build.sh macos builds. FSN_HD=1 runs the game with the patch's high-resolution
+pictures (patch_hd.xp3 in GAME), as the app does when the player has them.
 
 The runs, each a start of the game, in this order (all of them unless some are named):
 
@@ -43,6 +44,7 @@ FONT = "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"
 SCRIPTS = ["hook/fate_compat.tjs", "hook/fate_mining.tjs", "hook/fate_autosave.tjs",
            "tools/autosave/fate_autosave_check.tjs"]
 ORDER = ["read", "again", "title", "back", "broken"]
+HD = os.environ.get("FSN_HD") == "1"
 TITLE = "タイトル"
 
 failures = []
@@ -60,7 +62,9 @@ def lay_out(game, base):
     os.makedirs(base)
     for name in os.listdir(game):
         lower = name.lower()
-        if not lower.endswith(".xp3") or lower.startswith(("patch_lang_", "patch_hd")) or lower == "patch_op.xp3":
+        if not lower.endswith(".xp3") or lower.startswith("patch_lang_") or lower == "patch_op.xp3":
+            continue
+        if lower.startswith("patch_hd") and not (HD and lower == "patch_hd.xp3"):
             continue
         os.symlink(os.path.realpath(os.path.join(game, name)), os.path.join(base, lower))
     for script in SCRIPTS:
@@ -93,7 +97,7 @@ class Run:
         args += ["--eval", '8:%s, Scripts.execStorage(System.exePath + "fate_autosave_check.tjs"), typeof(global.__check)' % driver]
         for frame, script in evals:
             args += ["--eval", "%d:%s" % (frame, script)]
-        args += ["--", "-osname=iPhone OS"]
+        args += ["--", "-osname=iPhone OS"] + (["-ppvalues=HD_MODE=1"] if HD else [])
         began = time.time()
         self.killed = False
         with open(os.path.join(out, name + ".log"), "w", encoding="utf-8") as log:

@@ -52,14 +52,14 @@ struct FolderImportTests {
             check(false, "the folder is imported: \(error.localizedDescription)")
         }
         let target = documents.appendingPathComponent("Fate Game", isDirectory: true)
-        check(names(target) == ["data.xp3", "patch.xp3", "voice.xp3", "patch_vita_ost.xp3", "patch_h.xp3"],
+        check(names(target) == ["data.xp3", "patch.xp3", "voice.xp3", "patch_vita_ost.xp3", "patch_h.xp3", "patch_hd.xp3"],
               "the archives the app uses are copied, in small letters, and nothing else: \(names(target).sorted())")
         check((try? Data(contentsOf: target.appendingPathComponent("voice.xp3")))?.count == 102, "a file arrives whole")
-        check(told.count == 5 && rising && last == 1, "the progress names every file and ends at the whole: \(told) \(last)")
+        check(told.count == 6 && rising && last == 1, "the progress names every file and ends at the whole: \(told) \(last)")
         check(names(documents) == ["Fate Game"], "nothing of the staging is left: \(names(documents).sorted())")
         check(GamePaths.isUsed("bgimage.xp3") && !GamePaths.isUsed("PATCH_LANG_ENGLISH.XP3") && !GamePaths.isUsed("patch_hd_2400.xp3")
-                  && !GamePaths.isUsed("patch_op.xp3") && !GamePaths.isUsed("Fate.exe"),
-              "the English archives, the HD pictures and the newer films are not used")
+                  && GamePaths.isUsed("Patch_HD.xp3") && !GamePaths.isUsed("patch_op.xp3") && !GamePaths.isUsed("Fate.exe"),
+              "the English archives, the larger HD picture sets and the newer films are not used; the first HD set is")
         check(GamePaths.missingArchives(in: target).sorted() == ["bgimage.xp3", "bgm.xp3", "etc.xp3", "fgimage.xp3", "image.xp3",
                                                                 "rule.xp3", "sound.xp3", "video.xp3"],
               "a folder that lacks archives names them: \(GamePaths.missingArchives(in: target))")
@@ -69,7 +69,7 @@ struct FolderImportTests {
             try FolderImport.copy(source, into: documents) { _, _ in }
             check(false, "a second folder of the same name is refused")
         } catch FolderImport.ImportError.alreadyExists {
-            check(names(target).count == 5, "and the first stays as it is")
+            check(names(target).count == 6, "and the first stays as it is")
         } catch {
             check(false, "a second folder of the same name is refused for its name: \(error)")
         }

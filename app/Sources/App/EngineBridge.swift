@@ -33,7 +33,8 @@ final class EngineBridge {
                                                         compat_path: compatPath, hook_path: hookPath, font_path: fontPath,
                                                         autosave_path: autosavePath,
                                                         autosave_lines: keepsPlace ? GamePaths.autosaveLines : 0,
-                                                        resume: resume ? 1 : 0)
+                                                        resume: resume ? 1 : 0,
+                                                        hd: GamePaths.wantsHD ? 1 : 0)
                                     return ore_create(&cfg, &err, Int32(err.count))
                                 }
                             }

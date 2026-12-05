@@ -7,6 +7,10 @@
 // gives the window those members with the values they have when nothing is scaled or widened.
 // The app runs it once the game's window object exists, before the mining hook.
 //
+// Where the high-resolution mode does run (the app turns it on when the game folder has
+// patch_hd.xp3), the window has all of those, and one thing is missing the other way round:
+// see the films below.
+//
 // Nothing that is there already is touched.
 
 (function()
@@ -44,6 +48,22 @@
 			{
 				global.kag[names[i]] = names[i + 1];
 				given.add(names[i]);
+			}
+		}
+		// The patch's high-resolution mode, where the app runs it (patch_hd.xp3 in the game
+		// folder), sizes a film to the screen through the film's window ("video.window",
+		// patch_movie.tjs). A film of this engine has no such member: the game stopped with a
+		// script error where an opening film begins. Each of the window's films gets it.
+		var films = global.kag.movies;
+		if (typeof(films) === "Object" && films !== null)
+		{
+			for (var i = 0; i < films.count; i++)
+			{
+				if (typeof(films[i]) === "Object" && films[i] !== null && typeof(films[i].window) === "undefined")
+				{
+					films[i].window = global.kag;
+					given.add("movies[" + i + "].window");
+				}
 			}
 		}
 		global.__compat = given.join(" ");

@@ -28,6 +28,7 @@ typedef struct OreConfig {
 	int autosave_lines;    /* above 0: the game saves by itself when so many lines were read and a new page was begun
 	                          (1: at every page), and when it is paused or closed */
 	int resume;            /* 1: the game goes on from that save, when there is one */
+	int hd;                /* 1: the patch's high-resolution pictures, when patch_hd.xp3 is in the game folder */
 } OreConfig;
 
 /* Starts the game. Returns NULL on failure with a UTF-8 message in err. One

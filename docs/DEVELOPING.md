@@ -24,6 +24,11 @@
 
 `engine/patches/krkr2.patch`, to the krkr2 core:
 
+* **The engine setting `ppvalues`** (`-ppvalues=NAME=VALUE,NAME=VALUE`): values for the script preprocessor,
+  given before the first script is read. The patch's scripts turn their high-resolution mode on for Kirikiri Z
+  alone; with `HD_MODE=1` given this way, and `patch_hd.xp3` among the archives, they run it on this engine: a
+  picture of 1280x960 over the game's own coordinates of 800x600.
+
 * **Mirrored pictures** (`Layer.flipLR`, `Layer.flipUD`). The core's software copy wrote a mirrored picture through
   a pointer it is not given, and began each row one pixel early. KiriKit hands these operations to that software
   copy, so the game crashed wherever it mirrors a picture: in nine scenes, days 14 and 15 of one route among them.
