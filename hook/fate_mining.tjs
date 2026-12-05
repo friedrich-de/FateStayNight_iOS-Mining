@@ -508,7 +508,10 @@ global.__mine.state = function()
 // What a tap at (x, y) of the game's picture is:
 //   {"hit":0}            none of the text's business: the game gets it as a click
 //   {"hit":1, ...}       on a character of the page: the page as describe() gives it
-global.__mine.tap = function(x, y)
+// (x, y) is in the game's coordinates, or, with pw and ph given, in the pixels of a picture of
+// that size: the patch's high-resolution mode shows a larger picture and keeps the game's
+// coordinates as they are.
+global.__mine.tap = function(x, y, pw, ph)
 {
 	try
 	{
@@ -516,6 +519,15 @@ global.__mine.tap = function(x, y)
 		if (!global.__mine.reading())
 		{
 			return "{\"hit\":0}";
+		}
+		if (pw !== void && ph !== void && pw > 0 && ph > 0)
+		{
+			var primary = global.__mine.window().primaryLayer;
+			if (pw != primary.width || ph != primary.height)
+			{
+				x = int(x * primary.width / pw);
+				y = int(y * primary.height / ph);
+			}
 		}
 		var layer = global.__mine.current();
 		var chars = global.__mine.of(layer).chars;

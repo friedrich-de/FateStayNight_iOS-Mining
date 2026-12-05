@@ -26,7 +26,8 @@ final class EngineBridge {
                         EngineBridge.withOptional(hook?.path) { hookPath in
                             EngineBridge.withOptional(font) { fontPath in
                                 var cfg = OreConfig(data_dir: data, save_dir: save, work_dir: workDir,
-                                                    compat_path: compatPath, hook_path: hookPath, font_path: fontPath)
+                                                    compat_path: compatPath, hook_path: hookPath, font_path: fontPath,
+                                                    hd: GamePaths.wantsHD ? 1 : 0)
                                 return ore_create(&cfg, &err, Int32(err.count))
                             }
                         }

@@ -7,6 +7,7 @@ struct LauncherView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingImporter = false
     @State private var showingMining = false
+    @State private var hdPictures = GamePaths.wantsHD
     @StateObject private var mining = MiningSettingsModel()
 
     var body: some View {
@@ -68,6 +69,13 @@ struct LauncherView: View {
                               systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     }
                     Text(folder.path).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    if GamePaths.hasHD(in: folder) {
+                        Toggle("High-resolution pictures (1280x960)", isOn: $hdPictures)
+                            .onChange(of: hdPictures) { _, on in GamePaths.wantsHD = on }
+                    } else {
+                        Text("For the patch's high-resolution pictures, add its patch_hd.xp3 to this folder (1.6 GB).")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 } else {
                     Label("No game files found yet", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text("Bring in the folder of your own installed game, Fate/stay night [Réalta Nua] with the Ultimate Edition patch: the folder with data.xp3, patch.xp3, voice.xp3 and the other archives.")
@@ -102,7 +110,7 @@ struct LauncherView: View {
         GroupBox(model.gameFolder == nil ? "Import the game files" : "Manage files") {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Option 1: connect this device to a computer with a cable, open its files (on a Mac: select it in the Finder, then Files › Fate/stay night) and drag the game folder in.")
-                Text("Option 2: save the game folder to the Files app first (on this device or in iCloud Drive), then press the button below, open that folder in the picker and press Open. Only the Japanese game is copied, about 5 GB; the English archives and the high-resolution pictures are left out.")
+                Text("Option 2: save the game folder to the Files app first (on this device or in iCloud Drive), then press the button below, open that folder in the picker and press Open. Only the Japanese game is copied, about 5 GB, and 1.6 GB more when the folder has the high-resolution pictures (patch_hd.xp3); the English archives and the larger picture sets are left out.")
                 Text("Option 3: in the Files app itself, copy the game folder into On My iPhone › Fate/stay night, then press Check again here.")
                 Button("Import a folder from Files…") { showingImporter = true }
                     .disabled(model.importing)

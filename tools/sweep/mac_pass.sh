@@ -13,13 +13,17 @@
 # GAME is the game folder, LIST a file with one scene's name a line (scene_names.py writes it),
 # FRAMES the most frames a scene gets (3600, a minute; the last episode needs 20000), STALLS the
 # driver's patience (120 turns of 0.3 s; 900 for the epilogues and the last episode).
-# FSN_HARNESS names another harness than the one engine/build.sh macos builds.
+# FSN_HARNESS names another harness than the one engine/build.sh macos builds. FSN_HD=1 runs
+# the game with the patch's high-resolution pictures (patch_hd.xp3 in GAME), as the app does
+# when the player has them.
 set -u
 GAME=$1; LIST=$2; OUT=$3; WORKER=${4:-0}; WORKERS=${5:-1}; FRAMES=${6:-3600}; STALLS=${7:-120}
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HARNESS="${FSN_HARNESS:-$ROOT/engine/Vendor/KiriKit/build/shiorikrkr/macos/shiorikrkr-harness}"
 FONT="/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"
 mkdir -p "$OUT/logs"
+ARGUMENTS=('-osname=iPhone OS')
+[ "${FSN_HD:-}" = 1 ] && ARGUMENTS+=('-ppvalues=HD_MODE=1')
 
 # What the app lays out for the engine: the archives it uses and the scripts it runs.
 BASE="$OUT/base"
@@ -27,7 +31,8 @@ if [ ! -d "$BASE" ]; then
     mkdir -p "$BASE.new"
     for archive in "$GAME"/*.xp3; do
         name=$(basename "$archive" | tr '[:upper:]' '[:lower:]')
-        case "$name" in patch_lang_*|patch_hd*|patch_op.xp3) continue ;; esac
+        case "$name" in patch_lang_*|patch_op.xp3) continue ;; esac
+        case "$name" in patch_hd*) [ "${FSN_HD:-}" = 1 ] && [ "$name" = patch_hd.xp3 ] || continue ;; esac
         ln -s "$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")" "$BASE.new/$name"
     done
     for script in hook/fate_compat.tjs hook/fate_mining.tjs tools/sweep/fate_sweep.tjs; do
@@ -50,7 +55,7 @@ while IFS= read -r scene; do
         --eval '6:Scripts.execStorage(System.exePath + "fate_mining.tjs"), global.__mine.version' \
         --eval "7:global.__sweepOpen = '$scene', global.__sweepQuit = 1, global.__sweepStalls = $STALLS, Scripts.execStorage(System.exePath + 'fate_sweep.tjs'), typeof(global.__sweep)" \
         --keydown 30:0x11 \
-        -- '-osname=iPhone OS' > "$log" 2>&1
+        -- "${ARGUMENTS[@]}" > "$log" 2>&1
     code=$?
     end=$(grep -a -m1 'SWEEP-END' "$log" | sed 's/.*SWEEP-END/SWEEP-END/' | cut -c1-400)
     boxes=$(grep -a -c '== message box' "$log")

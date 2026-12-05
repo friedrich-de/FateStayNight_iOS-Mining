@@ -24,6 +24,7 @@ typedef struct OreConfig {
 	const char *compat_path; /* what the patch's scripts miss on this engine (hook/fate_compat.tjs), or NULL */
 	const char *hook_path; /* the mining hook (hook/fate_mining.tjs), or NULL */
 	const char *font_path; /* a font for text the game draws without one of its own, or NULL */
+	int hd;                /* 1: the patch's high-resolution pictures, when patch_hd.xp3 is in the game folder */
 } OreConfig;
 
 /* Starts the game. Returns NULL on failure with a UTF-8 message in err. One
