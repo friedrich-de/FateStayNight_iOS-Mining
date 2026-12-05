@@ -45,7 +45,7 @@ def source(ipa, repository, tag, commit, date):
     size = ipa.stat().st_size
     version = info["CFBundleShortVersionString"]
     build = str(info["CFBundleVersion"])
-    notes = f"Build {build}, made by GitHub from commit {commit[:7]} of {repository}."
+    notes = f"Build {build}, made from commit {commit[:7]} of {repository}."
     return {
         "name": "Fate/stay night (mining)",
         "identifier": identifier(repository),

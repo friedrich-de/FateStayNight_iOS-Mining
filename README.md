@@ -47,9 +47,10 @@ show them yet.
 
 ## Installing
 
-GitHub builds the unsigned package from the code of `main` after every change and publishes it as the release
-[Latest build](../../releases/latest) ([the workflow](.github/workflows/build.yml)). Every published build has a
-version of its own, 0.1.N, where N is the number of the build on GitHub.
+The unsigned package is published as the release [Latest build](../../releases/latest). For now it is built by
+hand on a Mac from the code of `main` (`tools/apple/package.sh`); the workflow that lets GitHub build it after every
+change is written and not in the repository yet. Every published build has a version of its own, 0.1.N, where N is
+the number of the build.
 
 ### A source for Feather, AltStore or SideStore
 
@@ -57,8 +58,8 @@ version of its own, 0.1.N, where N is the number of the build on GitHub.
 https://github.com/friedrich-de/FateStayNight_iOS-Mining/releases/latest/download/source.json
 ```
 
-Every build of `main` writes that file anew, so it always points to the newest package. The package is unsigned; the
-app that installs it signs it with your own certificate.
+Every published build writes that file anew, so it always points to the newest package. The package is unsigned;
+the app that installs it signs it with your own certificate.
 
 ### Sideloading by hand
 
