@@ -1,7 +1,8 @@
 #!/bin/bash
 # Fetches and builds the engine the game runs on: KiriKit (github.com/OWCramer/KiriKit,
 # MPL-2.0), which is krkr2's KiriKiri core with an environment of its own for iOS, at a
-# pinned commit and with this repository's changes (engine/patches/kirikit.patch).
+# pinned commit and with this repository's changes: engine/patches/kirikit.patch to KiriKit
+# itself, engine/patches/krkr2.patch to the core it fetches.
 # Everything goes to engine/Vendor (not in git). Needs a Mac with Xcode, CMake, Ninja and
 # Bison 3.8 or newer (brew install cmake ninja bison); the script finds Homebrew's Bison.
 #
@@ -36,6 +37,13 @@ checkout() { # dir url commit [patch]
     fi
 }
 
+# KiriKit's fetch puts the core back as it was and applies KiriKit's own changes, every time;
+# this repository's changes to the core go on top.
+fetch_core() { # slices...
+    Scripts/krkr2/fetch.sh "$@"
+    git -C Vendor/krkr2 apply --whitespace=nowarn "$HERE/patches/krkr2.patch"
+}
+
 for dir in /opt/homebrew/opt/bison/bin /usr/local/opt/bison/bin; do
     [ -x "$dir/bison" ] && PATH="$dir:$PATH"
 done
@@ -54,14 +62,14 @@ export SHIORI_FFMPEG="$VENDOR/shiori"
 cd "$VENDOR/KiriKit"
 case "$WHAT" in
 macos)
-    Scripts/krkr2/fetch.sh arm64-osx
+    fetch_core arm64-osx
     # A CMake cache made with the system's old Bison keeps naming it.
     grep -qs '/usr/bin/bison' build/shiorikrkr/macos/CMakeCache.txt && rm -rf build/shiorikrkr/macos
     Scripts/krkr2/build-framework.sh macos
     ;;
 ios)
     [ -d "$VENDOR/shiori/Vendor/ShioriFFmpeg.xcframework" ] || (cd "$VENDOR/shiori" && Scripts/ffmpeg/build-ios-ffmpeg.sh)
-    Scripts/krkr2/fetch.sh arm64-ios-simulator arm64-ios
+    fetch_core arm64-ios-simulator arm64-ios
     for slice in simulator device; do
         grep -qs '/usr/bin/bison' "build/shiorikrkr/$slice/CMakeCache.txt" && rm -rf "build/shiorikrkr/$slice"
     done

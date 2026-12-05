@@ -1,0 +1,143 @@
+The software copy of the engine's render manager, where a picture is mirrored
+(Layer.flipLR and Layer.flipUD): it wrote through a pointer that is not given
+with one source (a crash in KiriKit, which hands these operations to the
+software path) and began a row one pixel early. The copy now writes to its
+target, as the plain copy does, and mirrors in place where source and target
+are the same.
+
+diff --git a/cpp/core/visual/RenderManager.cpp b/cpp/core/visual/RenderManager.cpp
+--- a/cpp/core/visual/RenderManager.cpp
++++ b/cpp/core/visual/RenderManager.cpp
+@@ -1383,90 +1383,56 @@
+             ? sizeof(tjs_uint8)
+             : sizeof(tjs_uint32);
+         if(rcsrc.top > rcsrc.bottom) {
+-            // for UDFlip
+-            tjs_int w = rctar.get_width(), h = rctar.get_height();
+-            assert(rcsrc.get_width() == w && rcsrc.get_height() == -h);
+-            // 			tjs_uint8 *src =
+-            // (tjs_uint8*)_src->GetScanLineForRead(rcsrc.top - 1) +
+-            // rcsrc.left
+-            // * pixelsize; 			tjs_uint8 *dst =
+-            // (tjs_uint8*)_tar->GetScanLineForRead(rctar.top) +
+-            // rctar.left * pixelsize; 			tjs_int spitch =
+-            // -_src->GetPitch(), dpitch = _tar->GetPitch();
+-            // tjs_int wbytes = w * pixelsize; 			while (h--) {
+-            // memcpy(dst,
+-            // src, wbytes); 				src += spitch; dst +=
+-            // dpitch;
+-            // 			}
+-            tjs_int wbytes = w * pixelsize;
+-            if(pixelsize == 1) { // 8bit
++            // Up-down flip: the rows of the source from its last to its
++            // first. The target is _tar, as in the plain copy below (with one
++            // source there is no _dst).
++            const tjs_int w = rctar.get_width(), h = rctar.get_height();
++            const tjs_int wbytes = w * pixelsize;
++            if(_tar == _src && rctar.left == rcsrc.left &&
++               rctar.top == rcsrc.bottom) {
++                // In place: the rows change places.
++                std::vector<tjs_uint8> row(wbytes);
++                for(int y = 0; y < h / 2; ++y) {
++                    auto *a =
++                        (tjs_uint8 *)_tar->GetScanLineForWrite(rctar.top + y) +
++                        rctar.left * pixelsize;
++                    auto *b = (tjs_uint8 *)_tar->GetScanLineForWrite(
++                                  rctar.top + h - 1 - y) +
++                        rctar.left * pixelsize;
++                    memcpy(row.data(), a, wbytes);
++                    memcpy(a, b, wbytes);
++                    memcpy(b, row.data(), wbytes);
++                }
++            } else {
+                 for(int y = 0; y < h; ++y) {
+-                    memcpy(
+-                        (tjs_uint8 *)_dst->GetScanLineForWrite(rctar.top + y) +
+-                            rctar.left,
++                    memmove(
++                        (tjs_uint8 *)_tar->GetScanLineForWrite(rctar.top + y) +
++                            rctar.left * pixelsize,
+                         (const tjs_uint8 *)_src->GetScanLineForRead(rcsrc.top -
+                                                                     y - 1) +
+-                            rcsrc.left,
++                            rcsrc.left * pixelsize,
+                         wbytes);
+                 }
+-            } else { // 32bit
+-                for(int y = 0; y < h; ++y) {
+-                    memcpy(
+-                        (tjs_uint32 *)_dst->GetScanLineForWrite(rctar.top + y) +
+-                            rctar.left,
+-                        (const tjs_uint32 *)_src->GetScanLineForRead(rcsrc.top -
+-                                                                     y - 1) +
+-                            rcsrc.left,
+-                        wbytes);
+-                }
+             }
+         } else if(rcsrc.left > rcsrc.right) {
+-            // for LRFlip
+-            tjs_int w = rctar.get_width(), h = rctar.get_height();
+-            assert(rcsrc.get_width() == -w && rcsrc.get_height() == h);
+-            // 			tjs_uint8 *src =
+-            // (tjs_uint8*)_src->GetScanLineForRead(rcsrc.top) +
+-            // rcsrc.right * pixelsize; 			tjs_uint8 *dst =
+-            // (tjs_uint8*)_tar->GetScanLineForRead(rctar.top) +
+-            // rctar.left * pixelsize; 			tjs_int spitch =
+-            // _src->GetPitch(), dpitch = _tar->GetPitch();
+-            tjs_int wbytes = w * pixelsize;
+-            tjs_int srcright = rcsrc.right - 1;
+-            if(pixelsize == 4) { // 32bpp
+-                for(int y = 0; y < h; ++y) {
+-                    tjs_uint32 *dst =
+-                        (tjs_uint32 *)_dst->GetScanLineForWrite(rctar.top + y) +
+-                        rctar.left;
+-                    const tjs_uint32 *src =
+-                        (const tjs_uint32 *)_src->GetScanLineForRead(rcsrc.top +
+-                                                                     y) +
+-                        srcright;
+-                    memcpy(dst, src, wbytes);
+-                    TVPReverse32(dst, w);
+-                }
+-                // 				while (h--) {
+-                // 					memcpy(dst, src,
+-                // wbytes);
+-                // TVPReverse32((tjs_uint32*)dst, w); src += spitch;
+-                // dst += dpitch;
+-                // 				}
+-            } else { // 8bpp
+-                for(int y = 0; y < h; ++y) {
+-                    tjs_uint8 *dst =
+-                        (tjs_uint8 *)_dst->GetScanLineForWrite(rctar.top + y) +
+-                        rctar.left;
+-                    const tjs_uint8 *src =
+-                        (const tjs_uint8 *)_src->GetScanLineForRead(rcsrc.top +
+-                                                                    y) +
+-                        srcright;
+-                    memcpy(dst, src, wbytes);
++            // Left-right flip: each row of the source backwards. The source's
++            // rectangle has its edges exchanged, so its first pixel is at
++            // rcsrc.right.
++            const tjs_int w = rctar.get_width(), h = rctar.get_height();
++            const tjs_int wbytes = w * pixelsize;
++            for(int y = 0; y < h; ++y) {
++                auto *dst =
++                    (tjs_uint8 *)_tar->GetScanLineForWrite(rctar.top + y) +
++                    rctar.left * pixelsize;
++                const auto *src =
++                    (const tjs_uint8 *)_src->GetScanLineForRead(rcsrc.top + y) +
++                    rcsrc.right * pixelsize;
++                if(dst != src)
++                    memmove(dst, src, wbytes);
++                if(pixelsize == 4)
++                    TVPReverse32((tjs_uint32 *)dst, w);
++                else
+                     TVPReverse8(dst, w);
+-                }
+-                // 				while (h--) {
+-                // 					memcpy(dst, src,
+-                // wbytes); 					TVPReverse8(dst, w);
+-                // src += spitch; dst += dpitch;
+-                // 				}
+             }
+         } else {
+             // 			tjs_int spitch = _src->GetPitch(), dpitch =

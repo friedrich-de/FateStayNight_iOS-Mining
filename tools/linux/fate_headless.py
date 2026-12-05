@@ -23,11 +23,13 @@ COMPAT = os.path.join(ROOT, "hook", "fate_compat.tjs")
 class Game:
     """The running game. `hook` runs the mining hook as soon as the game's window object is there."""
 
-    def __init__(self, hook=True, boot_frames=20):
+    def __init__(self, hook=True, boot_frames=20, args=(), game=None):
         # The patch's scripts take their phone path when the system names itself as one (the
         # test build of krkr2 reads the name from here; docs/DEVELOPING.md has the change).
+        # `args` are further engine arguments, "-name=value", which the game's scripts can read.
         os.environ["KRKR2_OSNAME"] = "iPhone OS"
-        self.client = HeadlessClient(ENGINE, GAME, seed=0, engine_args=("--loglevel=" + os.environ.get("FSN_LOGLEVEL", "warn"),))
+        self.client = HeadlessClient(ENGINE, game or GAME, seed=0,
+                                     engine_args=("--loglevel=" + os.environ.get("FSN_LOGLEVEL", "warn"),) + tuple(args))
         self.client.step(boot_frames)
         if hook:
             # As the app does: what the patch's scripts miss on this engine, then the hook. A

@@ -1,9 +1,10 @@
 import Foundation
 
-/// Copies the game's archives out of a folder picked in the Files app. Only
-/// what the app uses is copied (GamePaths.isUsed): the whole patched game is
-/// 20 GB, the Japanese game 5. The copy is published only once it is whole;
-/// an installation that is there already remains untouched.
+/// Copies the game's archives out of a folder picked in the Files app (on the
+/// device or in iCloud Drive). Only what the app uses is copied
+/// (GamePaths.isUsed): the whole patched game is 20 GB, the Japanese game 5.
+/// The copy is published only once it is whole; an installation that is there
+/// already remains untouched.
 enum FolderImport {
     enum ImportError: LocalizedError {
         case alreadyExists
@@ -45,10 +46,23 @@ enum FolderImport {
         var done: Int64 = 0
         for (index, name) in names.enumerated() {
             progress(name, Double(done) / Double(total))
-            try fm.copyItem(at: source.appendingPathComponent(name), to: staging.appendingPathComponent(name.lowercased()))
+            try copyCoordinated(source.appendingPathComponent(name), to: staging.appendingPathComponent(name.lowercased()))
             done += sizes[index]
         }
         progress("", 1)
         try fm.moveItem(at: staging, to: target)
+    }
+
+    /// One file, read the way a file provider wants it: a file in iCloud Drive that is not on
+    /// the device yet is fetched first, and the copy waits for it.
+    private static func copyCoordinated(_ file: URL, to target: URL) throws {
+        var coordination: NSError?
+        var copying: Error?
+        NSFileCoordinator().coordinate(readingItemAt: file, options: .withoutChanges, error: &coordination) { readable in
+            do { try FileManager.default.copyItem(at: readable, to: target) }
+            catch { copying = error }
+        }
+        if let coordination { throw coordination }
+        if let copying { throw copying }
     }
 }
