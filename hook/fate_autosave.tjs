@@ -1,0 +1,149 @@
+// Auto save and continue for Fate/stay night [Realta Nua] Ultimate Edition (ASCII only).
+//
+// With the app's switch on, the game keeps the reader's place by itself: it saves without a
+// sound every few lines and when the app leaves the screen, into a slot of its own, and the
+// next start goes on from there.
+//
+// The save is the game's own (kag.saveBookMark), so it holds what any save of the game holds
+// and comes back the way any load does: at the beginning of the page that was being read.
+// The slot is 1200. The game keeps its saves in slots 0 to 959 (the last ten are the quick
+// saves) and shows only those in its menus; from 999 on it names the files "data<N>.ksd" and
+// uses them for itself (1000 for its own restart). So this save is "data1200.ksd" in the save
+// folder, no menu shows it, and no save of the player's can be written over it.
+//
+// The app runs this script after the mining hook and then calls:
+//   global.__auto.start(lines, resume)   lines: save every so many lines (0: never);
+//                                        resume: go on from the save at this start
+//   global.__auto.resume()               every frame until it answers something else than 0:
+//                                        1 when the save was loaded, -1 when there is none
+//   global.__auto.save(1)                when the app leaves the screen or the game is closed
+
+global.__auto = %[
+	version: 1,
+	slot: 1200,
+	every: 0,       // lines between two saves; 0: off
+	lines: 0,       // lines since the last save
+	last: 0,        // when the last save was taken (tick count)
+	saves: 0,       // saves taken since the start
+	want: false,    // the place is still to be loaded
+	resumed: 0,
+	problem: ""
+];
+
+// The save's file, as the game names it.
+global.__auto.file = function()
+{
+	return global.kag.getBookMarkFileNameAtNum(global.__auto.slot);
+};
+
+// Takes the save when the game would take one of the player's now. Between two saves that
+// nobody asked for lie two seconds at least: fast-forward passes many lines in one.
+global.__auto.save = function(asked)
+{
+	try
+	{
+		var a = global.__auto;
+		var kag = global.kag;
+		if (a.every <= 0 || a.want || !kag.canStore())
+		{
+			return 0;
+		}
+		var now = global.System.getTickCount();
+		if (!asked && a.last != 0 && now - a.last < 2000)
+		{
+			return 0;
+		}
+		if (!kag.saveBookMark(a.slot, true))
+		{
+			return 0;
+		}
+		// What the game keeps beside its saves (what was read, the settings), which it
+		// otherwise writes when it is closed: an app can be ended without that.
+		kag.saveSystemVariables() if asked;
+		a.last = now;
+		a.lines = 0;
+		a.saves++;
+		return 1;
+	}
+	catch (e)
+	{
+		global.__auto.problem = "save: " + e.message;
+		return 0;
+	}
+};
+
+// A line of the text waits for its click.
+global.__auto.onWait = function()
+{
+	var a = global.__auto;
+	if (a.every > 0 && ++a.lines >= a.every)
+	{
+		global.__auto.save(0);
+	}
+};
+
+global.__auto.start = function(lines, resume)
+{
+	try
+	{
+		var a = global.__auto;
+		var kag = global.kag;
+		if (typeof(kag.__auto_showLineBreak) === "undefined")
+		{
+			kag.__auto_showLineBreak = kag.showLineBreak;
+			kag.showLineBreak = function(elm)
+			{
+				global.__auto.onWait();
+				return this.__auto_showLineBreak(...);
+			} incontextof kag;
+			kag.__auto_showPageBreak = kag.showPageBreak;
+			kag.showPageBreak = function(elm)
+			{
+				global.__auto.onWait();
+				return this.__auto_showPageBreak(...);
+			} incontextof kag;
+		}
+		a.every = int(+lines);
+		a.want = resume ? true : false;
+		return 1;
+	}
+	catch (e)
+	{
+		global.__auto.problem = "start: " + e.message;
+		return 0;
+	}
+};
+
+// Goes on from the save, once the game's start script has done its part (the logo that
+// follows it is cut short by the load).
+global.__auto.resume = function()
+{
+	try
+	{
+		var a = global.__auto;
+		var kag = global.kag;
+		if (!a.want)
+		{
+			return -1;
+		}
+		if (kag.conductor.curStorage == "first.ks")
+		{
+			return 0;
+		}
+		a.want = false;
+		if (!global.Storages.isExistentStorage(global.__auto.file()))
+		{
+			return -1;
+		}
+		kag.loadBookMark(a.slot);
+		a.resumed = 1;
+		a.lines = 0;
+		return 1;
+	}
+	catch (e)
+	{
+		global.__auto.want = false;
+		global.__auto.problem = "resume: " + e.message;
+		return -1;
+	}
+};
