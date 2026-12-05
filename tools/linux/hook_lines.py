@@ -14,9 +14,9 @@ from fate_headless import Game  # noqa: E402
 
 lines = int(sys.argv[1]) if len(sys.argv) > 1 else 12
 problems = []
+seen = voiced = 0
 g = Game()
 try:
-    seen = voiced = 0
     last = None
     for _ in range(lines * 60):
         g.step(6)
@@ -57,11 +57,18 @@ try:
             break
         g.click()
     print("lines read: %d, with a voice: %d" % (seen, voiced))
+    print("the game stands at:", g.ev('kag.conductor.curStorage + ":" + kag.conductor.curLine'))
+    if os.environ.get("FSN_SHOT"):
+        print("picture:", g.shot(os.environ["FSN_SHOT"]))
     if seen < lines:
         problems.append("only %d of %d lines came" % (seen, lines))
     left = g.ev("global.__mine.problem")
     if left:
         problems.append("the hook says: %s" % left)
+except Exception as error:
+    # The engine went away: what it said last tells why.
+    problems.append("the engine stopped after %d lines: %s" % (seen, error))
+    print(g.said()[-3000:])
 finally:
     g.close()
 for p in problems:

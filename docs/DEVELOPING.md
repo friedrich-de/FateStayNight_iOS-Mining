@@ -6,7 +6,7 @@
 |---|---|
 | `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`. Everything it fetches and builds goes to `engine/Vendor` (not in git). |
 | `kit/` | The mining kit: dictionaries, Anki, the popup's page (see [MINING.md](MINING.md)). |
-| `hook/` | `fate_mining.tjs`, the script that knows the game's page. |
+| `hook/` | The two scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode) and `fate_mining.tjs` (the script that knows the game's page). |
 | `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. |
 | `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the popup page's test stage (`tools/mining_page`). |
 

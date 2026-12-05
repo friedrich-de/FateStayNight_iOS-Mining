@@ -21,6 +21,7 @@ typedef struct OreConfig {
 	const char *data_dir;  /* the folder with the game's archives (data.xp3 ...) */
 	const char *save_dir;  /* writable folder for saves and settings */
 	const char *work_dir;  /* writable folder the game is laid out in: links to the archives, the saves, the hook */
+	const char *compat_path; /* what the patch's scripts miss on this engine (hook/fate_compat.tjs), or NULL */
 	const char *hook_path; /* the mining hook (hook/fate_mining.tjs), or NULL */
 	const char *font_path; /* a font for text the game draws without one of its own, or NULL */
 } OreConfig;

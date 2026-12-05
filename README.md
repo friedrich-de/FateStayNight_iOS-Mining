@@ -21,9 +21,10 @@ installed, and you bring its folder onto the device yourself. The app plays the 
   [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining): dictionaries in
   [Yomitan](https://yomitan.wiki/dictionaries/)'s format, looking words up with their inflections undone, cards through
   an AnkiConnect or straight into AnkiMobile, and the dictionary popup's page.
-* **The hook** ([hook/fate_mining.tjs](hook/fate_mining.tjs)) is a script that runs beside the game's own. It knows
-  the page as it stands: every character with its place, where each line ends, and which voice belongs to it. The
-  game's archives are not changed.
+* **Two scripts** run beside the game's own ([hook/](hook/)), and the game's archives are not changed.
+  `fate_mining.tjs` knows the page as it stands: every character with its place, where each line ends, and which
+  voice belongs to it. `fate_compat.tjs` gives the game's window a few members the patch's scripts read but only
+  define in their high-resolution mode, which this engine does not run; without it the game stops in the prologue.
 * **The app** ([app/](app/)) is the launcher, the game's screen and the layer between the three.
 
 ## Supported devices

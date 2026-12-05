@@ -27,8 +27,9 @@ struct OreEngine {
 	std::string error;
 	bool started = false, quit = false, paused = false, hold = false;
 
-	// The mining hook: the script's place in the work folder, and whether it runs.
-	std::string hook_name;
+	// The two scripts run beside the game's own (hook/): their names in the work folder, and
+	// whether they ran.
+	std::string compat_name, hook_name;
 	bool hooked = false;
 	int hook_tries = 0;
 
@@ -150,11 +151,14 @@ bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
 			return false;
 		}
 		[fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:@"savedata"] withDestinationPath:saves error:nil];
-		if (config.hook_path && *config.hook_path) {
-			NSString *hook = [NSString stringWithUTF8String:config.hook_path];
-			if (hook && [fm copyItemAtPath:hook toPath:[work stringByAppendingPathComponent:hook.lastPathComponent] error:nil])
-				e.hook_name = hook.lastPathComponent.UTF8String;
-		}
+		auto script = [&](const char *path, std::string &name) {
+			if (!path || !*path) return;
+			NSString *file = [NSString stringWithUTF8String:path];
+			if (file && [fm copyItemAtPath:file toPath:[work stringByAppendingPathComponent:file.lastPathComponent] error:nil])
+				name = file.lastPathComponent.UTF8String;
+		};
+		script(config.compat_path, e.compat_name);
+		script(config.hook_path, e.hook_name);
 		if (config.font_path && *config.font_path) {
 			NSString *font = [NSString stringWithUTF8String:config.font_path];
 			if (font) [fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:@"default.ttf"] withDestinationPath:font error:nil];
@@ -171,18 +175,27 @@ bool evaluate(const std::string &script, std::string &out) {
 	return status == 0;
 }
 
-// The hook is run as soon as the game's window object exists, which is before
-// the first text; until then every frame asks.
+// The scripts are run as soon as the game's window object exists, which is before the first
+// text; until then every frame asks. First what the patch's scripts miss on this engine
+// (without it the game stops in the prologue), then the mining hook.
 void install_hook(OreEngine &e) {
-	if (e.hooked || e.hook_name.empty() || e.hook_tries > 1800) return;
+	if (e.hooked || (e.hook_name.empty() && e.compat_name.empty()) || e.hook_tries > 1800) return;
 	++e.hook_tries;
 	std::string out;
 	if (!evaluate("typeof(global.kag)", out) || out != "Object") return;
-	bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.hook_name + "\")", out);
 	e.hooked = true;
-	std::string version;
-	if (ran && evaluate("global.__mine.version", version)) log_info("mining hook: version %s, at frame %d", version.c_str(), e.hook_tries);
-	else log_info("mining hook: not running (%s)", out.c_str());
+	if (!e.compat_name.empty()) {
+		bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.compat_name + "\")", out);
+		std::string given;
+		if (ran && evaluate("global.__compat", given)) log_info("compat: the window got %s", given.c_str());
+		else log_info("compat: not running (%s)", out.c_str());
+	}
+	if (!e.hook_name.empty()) {
+		bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.hook_name + "\")", out);
+		std::string version;
+		if (ran && evaluate("global.__mine.version", version)) log_info("mining hook: version %s, at frame %d", version.c_str(), e.hook_tries);
+		else log_info("mining hook: not running (%s)", out.c_str());
+	}
 }
 
 void take_picture(OreEngine &e) {
@@ -417,7 +430,7 @@ void ore_set_kit(OreEngine *e, OreKit *kit) {
 
 int ore_text_tap(OreEngine *e, int x, int y, char **json) {
 	*json = nullptr;
-	if (!e || !e->started || e->quit || !e->hooked || !e->kit || !e->kit->kit->direct()) return 0;
+	if (!e || !e->started || e->quit || !e->hooked || e->hook_name.empty() || !e->kit || !e->kit->kit->direct()) return 0;
 	std::string out;
 	if (!evaluate("global.__mine.tap(" + std::to_string(x) + "," + std::to_string(y) + ")", out)) return 0;
 	ore::json::Value tap;

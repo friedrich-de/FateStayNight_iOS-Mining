@@ -43,7 +43,10 @@ targets:
       - path: ../engine/Vendor/licenses
         type: folder
         buildPhase: resources
-      # The script that knows the game's page (hook/fate_mining.tjs).
+      # The scripts run beside the game's own: what the patch's scripts miss on this engine,
+      # and the one that knows the game's page.
+      - path: ../hook/fate_compat.tjs
+        buildPhase: resources
       - path: ../hook/fate_mining.tjs
         buildPhase: resources
     dependencies:

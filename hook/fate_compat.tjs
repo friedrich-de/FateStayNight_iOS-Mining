@@ -1,0 +1,51 @@
+// What the Ultimate Edition's scripts miss on this engine.
+//
+// The patch has a high-resolution mode that only Kirikiri Z runs; on every other engine it is
+// left out, and with it some members of the game's window that other scripts and scenario
+// macros still read (the wide-screen factor in the macro "cinesco2", for one: the summoning
+// scene of the prologue stops there with "Member "wideFactor" does not exist"). This script
+// gives the window those members with the values they have when nothing is scaled or widened.
+// The app runs it once the game's window object exists, before the mining hook.
+//
+// Nothing that is there already is touched.
+
+(function()
+{
+	if (typeof(global.kag) === "Object" && global.kag !== null && isvalid(global.kag))
+	{
+		var plain = %[
+			// The picture is not scaled.
+			hdScaleFactor: 1,
+			hdAssetScaleFactor: 1,
+			hdRenderScaleFactor: 1,
+			isHd: false,
+			isHdScaled: false,
+			// The picture is not widened.
+			wideFactor: 1,
+			wideRatio: 1,
+			wideScreen: false,
+			isAutoWide: false,
+			// And not scrolled inside a wider one.
+			shouldScroll: false,
+			scrollXOffset: 0,
+			scrollYOffset: 0,
+			originalscrollXOffset: 0,
+			originalscrollYOffset: 0,
+			scrollYOffsetMin: 0,
+			scrollYOffsetMax: 0,
+			scrollYOffsetSpeed: 0
+		];
+		var names = [];
+		names.assign(plain);
+		var given = [];
+		for (var i = 0; i < names.count; i += 2)
+		{
+			if (typeof(global.kag[names[i]]) === "undefined")
+			{
+				global.kag[names[i]] = names[i + 1];
+				given.add(names[i]);
+			}
+		}
+		global.__compat = given.join(" ");
+	}
+})();

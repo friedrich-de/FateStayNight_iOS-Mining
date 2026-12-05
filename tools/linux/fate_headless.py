@@ -17,6 +17,7 @@ from krkr2_headless import HeadlessClient  # noqa: E402
 
 ENGINE = os.path.join(KRKR2, "out", "linux", "release", "bin", "krkr2", "krkr2")
 HOOK = os.path.join(ROOT, "hook", "fate_mining.tjs")
+COMPAT = os.path.join(ROOT, "hook", "fate_compat.tjs")
 
 
 class Game:
@@ -26,12 +27,14 @@ class Game:
         # The patch's scripts take their phone path when the system names itself as one (the
         # test build of krkr2 reads the name from here; docs/DEVELOPING.md has the change).
         os.environ["KRKR2_OSNAME"] = "iPhone OS"
-        self.client = HeadlessClient(ENGINE, GAME, seed=0, engine_args=("--loglevel=warn",))
+        self.client = HeadlessClient(ENGINE, GAME, seed=0, engine_args=("--loglevel=" + os.environ.get("FSN_LOGLEVEL", "warn"),))
         self.client.step(boot_frames)
         if hook:
-            # A script outside the game's archives is found by its full name only.
-            storage = "file://." + HOOK
-            self.ev('Scripts.execStorage("%s")' % storage)
+            # As the app does: what the patch's scripts miss on this engine, then the hook. A
+            # script outside the game's archives is found by its full name only.
+            self.ev('Scripts.execStorage("file://.%s")' % COMPAT)
+            print("compat gave the window:", self.ev("global.__compat"))
+            self.ev('Scripts.execStorage("file://.%s")' % HOOK)
             print("hook version:", self.ev("global.__mine.version"))
 
     def ev(self, script):
@@ -58,6 +61,13 @@ class Game:
     def shot(self, path):
         self.client.screenshot(path)
         return path
+
+    def said(self):
+        """What the engine wrote to its error output so far."""
+        try:
+            return self.client._stderr_text()
+        except Exception:
+            return ""
 
     def close(self):
         try:
