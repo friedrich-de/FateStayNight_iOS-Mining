@@ -81,7 +81,7 @@ void engine_log(void *context, const char *line) {
 int32_t engine_message(void *context, const char *text, const char *caption, const char *const *, int32_t count) {
 	OreEngine *e = static_cast<OreEngine *>(context);
 	std::string message = text ? text : "";
-	ore::log_info("game message [%s]: %s", caption ? caption : "", message.c_str());
+	log_info("game message [%s]: %s", caption ? caption : "", message.c_str());
 	if (!e) return 0;
 	if (!e->dialog) {
 		// Before the app listens (the game's start): kept, so a failed start can say why.
@@ -178,10 +178,11 @@ void install_hook(OreEngine &e) {
 	++e.hook_tries;
 	std::string out;
 	if (!evaluate("typeof(global.kag)", out) || out != "Object") return;
-	bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.hook_name + "\"); global.__mine.version", out);
+	bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.hook_name + "\")", out);
 	e.hooked = true;
-	if (ran) ore::log_info("mining hook: version %s", out.c_str());
-	else ore::log_info("mining hook: not running (%s)", out.c_str());
+	std::string version;
+	if (ran && evaluate("global.__mine.version", version)) log_info("mining hook: version %s, at frame %d", version.c_str(), e.hook_tries);
+	else log_info("mining hook: not running (%s)", out.c_str());
 }
 
 void take_picture(OreEngine &e) {
@@ -421,6 +422,9 @@ int ore_text_tap(OreEngine *e, int x, int y, char **json) {
 	if (!evaluate("global.__mine.tap(" + std::to_string(x) + "," + std::to_string(y) + ")", out)) return 0;
 	ore::json::Value tap;
 	if (!ore::json::parse(out, tap) || !tap.is_object()) return 0;
+#if DEBUG
+	log_info("mining: tap %d,%d -> %.160s", x, y, out.c_str());
+#endif
 	if (int(tap.number("hit")) != 1) return 0;
 
 	// The line is handed to the kit with its voice and the picture. The same line tapped
@@ -433,7 +437,7 @@ int ore_text_tap(OreEngine *e, int x, int y, char **json) {
 		line.voice = voice_wav(tap.str("voiceFile"));
 		if (!line.voice.empty()) line.voice_ending = "wav";
 		line.picture = picture_jpeg(*e);
-		ore::log_info("mining: line held for the popup, voice %s (%zu bytes), picture %zu bytes",
+		log_info("mining: line held for the popup, voice %s (%zu bytes), picture %zu bytes",
 		              tap.str("voiceFile").empty() ? "-" : tap.str("voiceFile").c_str(), line.voice.size(), line.picture.size());
 		e->captured = key;
 		e->captured_id = e->kit->kit->set_line(std::move(line));

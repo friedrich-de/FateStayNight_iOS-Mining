@@ -67,5 +67,7 @@ targets:
           - $(SRCROOT)/../engine/Vendor/KiriKit/Sources/CKiriKit/include
         GCC_OPTIMIZATION_LEVEL[config=Debug]: 2
         TARGETED_DEVICE_FAMILY: "1,2"
+        # The engine is built for Apple silicon only, also for the Simulator.
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: ""
