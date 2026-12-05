@@ -1,0 +1,143 @@
+# Builds the unsigned iPhone and iPad package from the code of the commit and
+# runs the checks that need no game files. A build of main is published as the
+# release "Latest build", so the package there always comes from the code in
+# this repository. The release also carries source.json, the source file that
+# sideloading apps on iOS read to offer the package.
+#
+# Every run has a version of its own, 0.1.N, in the package, in source.json and
+# in the release's title, so a newer build always shows a higher version than
+# the one installed. N is two above the run's number: builds 0.1.0 to 0.1.2
+# were made by hand before this workflow was in the repository.
+#
+# The job runs on GitHub's standard macOS runner, which costs nothing for a
+# public repository.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "engine/**"
+      - "kit/**"
+      - "hook/**"
+      - "tools/apple/**"
+      - ".github/workflows/build.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - "engine/**"
+      - "kit/**"
+      - "hook/**"
+      - "tools/apple/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iPhone and iPad package
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Checks without game files
+        run: |
+          make -C kit -j4 tests
+          build/kit/anki_app_test
+          build/kit/anki_target_test kit
+          build/kit/dict_test kit
+          build/kit/kit_test kit
+          node --test kit/tests/page/*.test.mjs
+          xcrun swiftc -parse-as-library -module-cache-path build/swift-module-cache \
+            app/Sources/App/GamePaths.swift app/Sources/App/FolderImport.swift app/Tests/FolderImportTests.swift \
+            -o build/folder-import-tests
+          build/folder-import-tests
+
+      - name: Tools for the engine
+        run: brew install ninja bison nasm autoconf automake libtool pkg-config || true
+
+      # The engine takes a while to build and changes only with engine/.
+      - name: The engine from an earlier run
+        id: engine
+        uses: actions/cache@v4
+        with:
+          path: |
+            engine/Vendor/ShioriKrkr.xcframework
+            engine/Vendor/licenses
+            engine/Vendor/KiriKit/Sources/CKiriKit/include
+          key: engine-${{ runner.os }}-${{ hashFiles('engine/build.sh', 'engine/patches/**') }}
+
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: engine/build.sh ios
+
+      - name: Build the package
+        run: FSN_BUILD_NUMBER=$(( GITHUB_RUN_NUMBER + 2 )) tools/apple/package.sh
+
+      - name: Write the source file for sideloading apps
+        run: |
+          python3 tools/apple/source_json.py --ipa build/packages/FateStayNight-iOS-unsigned.ipa \
+            --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --out build/packages/source.json
+          cat build/packages/source.json
+          xcodebuild -version | tr '\n' ' ' > build/packages/built-with.txt
+
+      - name: Keep the package with the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: FateStayNight-iOS-unsigned-${{ github.sha }}
+          path: |
+            build/packages/FateStayNight-iOS-unsigned.ipa
+            build/packages/FateStayNight-iOS-unsigned.ipa.sha256
+            build/packages/source.json
+            build/packages/built-with.txt
+          if-no-files-found: error
+
+  publish:
+    name: Publish as the latest build
+    needs: [ios]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd packages
+          short="${GITHUB_SHA:0:7}"
+          version="$(python3 -c 'import json; print(json.load(open("source.json"))["apps"][0]["version"])')"
+          {
+            echo "**Version $version**, built by GitHub Actions from commit [$short]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA). The package contains nothing of the game."
+            echo
+            echo "**iPhone and iPad:** \`FateStayNight-iOS-unsigned.ipa\`, built with $(cat built-with.txt). The package is unsigned. Sign it with your own Apple account, for example with a sideloading tool: see the README."
+            echo
+            echo "SHA-256: \`$(cut -d ' ' -f 1 FateStayNight-iOS-unsigned.ipa.sha256)\`"
+            echo
+            echo "Source for Feather, AltStore and SideStore, which always offers this newest build: \`$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/source.json\`"
+            echo
+            echo "[The run that built it]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          } > release-notes.md
+          if gh release view latest-build > /dev/null 2>&1; then
+            gh release delete latest-build --yes --cleanup-tag
+          fi
+          gh release create latest-build FateStayNight-iOS-unsigned.ipa FateStayNight-iOS-unsigned.ipa.sha256 source.json \
+            --target "$GITHUB_SHA" \
+            --title "Latest build $version ($short)" \
+            --notes-file release-notes.md \
+            --latest
