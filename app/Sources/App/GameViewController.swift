@@ -8,8 +8,9 @@ import UIKit
 ///   touch (iPhone, iPad)
 ///     tap                 left click
 ///     two-finger tap      right click (the game's menu / hides the text window)
+///     hold, one finger    the same right click, once the finger has rested half a second
 ///     swipe down / up     mouse wheel (the backlog)
-///     press and hold      Ctrl while held (skip)
+///     hold, two fingers   Ctrl while both are held (skip): never by accident
 ///   mouse or trackpad     move, left / right click and scroll as on a PC
 ///   keyboard              Return, Space, Escape, arrows, Ctrl ...
 ///   game controller       A = left click, B = right click, right trigger = skip,
@@ -27,6 +28,8 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
     private var mtkView: MTKView { view as! MTKView }
     private var wheelAccumulator: CGFloat = 0
     private var holdingCtrl = false
+    /// The fingers on the screen, as the gestures are handed them.
+    private let fingers = NSHashTable<UITouch>.weakObjects()
     private var observers: [NSObjectProtocol] = []
     private var popup: MiningPopup?
     private var laidOut = CGSize.zero
@@ -166,7 +169,15 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
     /// The gestures below are the game's: while the popup is open they stay out of it.
     func gestureRecognizerShouldBegin(_ r: UIGestureRecognizer) -> Bool { !popupOpen }
 
-    func gestureRecognizer(_ r: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !popupOpen }
+    func gestureRecognizer(_ r: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if touch.type == .direct || touch.type == .pencil { fingers.add(touch) }
+        return !popupOpen
+    }
+
+    /// How many fingers rest on the screen now.
+    private var fingersDown: Int {
+        fingers.allObjects.filter { $0.phase != .ended && $0.phase != .cancelled }.count
+    }
 
     // MARK: - touch, pointer, scroll
 
@@ -178,9 +189,18 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
         twoFinger.numberOfTouchesRequired = 2
         view.addGestureRecognizer(twoFinger)
 
+        // One finger held is the right click too; two fingers held are the skip.
+        // A finger that was held is not a tap when it is lifted.
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(hold(_:)))
-        hold.minimumPressDuration = 0.6
+        hold.minimumPressDuration = 0.5
         view.addGestureRecognizer(hold)
+        tap.require(toFail: hold)
+
+        let twoHold = UILongPressGestureRecognizer(target: self, action: #selector(skipHold(_:)))
+        twoHold.numberOfTouchesRequired = 2
+        twoHold.minimumPressDuration = 0.5
+        view.addGestureRecognizer(twoHold)
+        twoFinger.require(toFail: twoHold)
 
         let swipe = UIPanGestureRecognizer(target: self, action: #selector(swipe(_:)))
         swipe.maximumNumberOfTouches = 1
@@ -190,9 +210,9 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
         // A mouse or trackpad is handled as a real mouse in the touches methods
         // below, so these gestures take fingers and the pencil only. Without
         // this a pointer click is also seen as a finger tap.
-        let fingers = [UITouch.TouchType.direct, .pencil].map { NSNumber(value: $0.rawValue) }
-        for r in [tap, twoFinger, hold, swipe] as [UIGestureRecognizer] {
-            r.allowedTouchTypes = fingers
+        let touched = [UITouch.TouchType.direct, .pencil].map { NSNumber(value: $0.rawValue) }
+        for r in [tap, twoFinger, hold, twoHold, swipe] as [UIGestureRecognizer] {
+            r.allowedTouchTypes = touched
         }
         let scroll = UIPanGestureRecognizer(target: self, action: #selector(swipe(_:)))
         scroll.allowedScrollTypesMask = .all
@@ -201,9 +221,16 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
 
         let hover = UIHoverGestureRecognizer(target: self, action: #selector(hover(_:)))
         view.addGestureRecognizer(hover)
-        for r in [tap, twoFinger, hold, swipe, scroll, hover] as [UIGestureRecognizer] {
+        for r in [tap, twoFinger, hold, twoHold, swipe, scroll, hover] as [UIGestureRecognizer] {
             r.delegate = self
         }
+    }
+
+    /// The two holds are told apart by the fingers that rest on the screen, and
+    /// the wheel may turn beside them.
+    func gestureRecognizer(_ r: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        r is UILongPressGestureRecognizer && other is UILongPressGestureRecognizer
     }
 
     private func gamePoint(_ location: CGPoint) -> (Int32, Int32) {
@@ -223,7 +250,15 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
         click(engine, button: 1, at: gamePoint(r.location(in: view)))
     }
 
+    /// One finger held: the right click, as two fingers tapping. Not when a
+    /// second finger has come down beside it: that is the skip, or about to be.
     @objc private func hold(_ r: UILongPressGestureRecognizer) {
+        guard r.state == .began, !popupOpen, fingersDown <= 1, !holdingCtrl, let engine else { return }
+        click(engine, button: 1, at: gamePoint(r.location(in: view)))
+    }
+
+    /// Two fingers held: Ctrl, which is the game's skip, until one of them is lifted.
+    @objc private func skipHold(_ r: UILongPressGestureRecognizer) {
         switch r.state {
         case .began where popupOpen: break
         case .began: setCtrl(true)

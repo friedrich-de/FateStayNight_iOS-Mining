@@ -138,13 +138,26 @@ struct LauncherView: View {
         }
     }
 
+    /// What the fingers do in the game (GameViewController).
     private var controlsHelp: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Controls: tap = left button · tap with two fingers = right button (menu) · swipe up or down = wheel (history) · long press = skip.")
-            Text("With mining on, a tap on a word looks it up; tap beside the text to read on.")
-            Text("A mouse, trackpad or keyboard works too, as on the PC.")
+        GroupBox("Controls") {
+            VStack(alignment: .leading, spacing: 8) {
+                control("Tap", "Read on, press a button.")
+                control("Hold with one finger", "The game's menu: save, load, settings, back to the title. A tap with two fingers does the same.")
+                control("Hold with two fingers", "Skip, for as long as both fingers stay down.")
+                control("Swipe down or up", "The lines read before, and back.")
+                control("Tap a word", "With mining on: the dictionary. Tap beside the text to read on.")
+                Text("A mouse, trackpad, keyboard or game controller works as on the PC: left button, right button, wheel, Ctrl to skip.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+    }
+
+    private func control(_ gesture: String, _ what: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(gesture).font(.subheadline.weight(.semibold))
+            Text(what).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 }
