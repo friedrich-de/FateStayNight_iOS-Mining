@@ -6,9 +6,9 @@
 |---|---|
 | `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`, and the krkr2 core KiriKit fetches, with `engine/patches/krkr2.patch`. Everything it fetches and builds goes to `engine/Vendor` (not in git). |
 | `kit/` | The mining kit: dictionaries, Anki, the popup's page (see [MINING.md](MINING.md)). |
-| `hook/` | The two scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode) and `fate_mining.tjs` (the script that knows the game's page). |
+| `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode), `fate_mining.tjs` (the script that knows the game's page) and `fate_autosave.tjs` (auto save and continue, [AUTOSAVE.md](AUTOSAVE.md)). |
 | `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. |
-| `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the popup page's test stage (`tools/mining_page`). |
+| `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the starts that check auto save and continue (`tools/autosave`), the popup page's test stage (`tools/mining_page`). |
 
 ### What the patches to the engine change
 
@@ -139,11 +139,23 @@ $H --base <game folder> --work /tmp/fsn --exe Fate.exe --frames 900 \
     --decode 890:prg01_sav_0000.tcw -- '-osname=iPhone OS'
 ```
 
+### Auto save and continue
+
+```sh
+python3 tools/autosave/mac_check.py <game folder> /tmp/fsn-autosave
+```
+
+Five starts of the game on the Mac harness, about three minutes: lines are read by a driver inside the game
+(`fate_autosave_check.tjs`), the game is killed, started again and told to go on, taken to its title, and given a
+save it cannot read. [AUTOSAVE.md](AUTOSAVE.md#checks) says what has to hold in each. It ends with `ok`.
+`FSN_HARNESS` names another harness than the one `engine/build.sh macos` builds.
+
 ### The app in the Simulator
 
 Debug builds read two environment variables:
 
-* `FSN_AUTOSTART`: the game starts at once, past the launcher.
+* `FSN_AUTOSTART`: the game starts at once, past the launcher (and goes on from the auto save when the switch
+  is on and there is one, as the start button would).
 * `FSN_KIT_CALLS=<file in the app's Documents>`: the file holds `[[method, params], ...]`; each is put to the mining
   kit in turn and the answers are written beside it as `<file>.out`. That sets mining up without a hand on the
   screen.

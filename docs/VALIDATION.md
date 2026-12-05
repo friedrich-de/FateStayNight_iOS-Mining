@@ -1,6 +1,6 @@
 # What was checked
 
-State of 5 December 2026, pre-release 0.1 (build 0.1.4). The game is the Japanese game of the Ultimate Edition patch
+State of 5 December 2026, pre-release 0.1 (build 0.1.5). The game is the Japanese game of the Ultimate Edition patch
 v1.1.5 (the eleven archives the README names), from a player's own copy.
 
 ## Checked
@@ -64,9 +64,32 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
 * The import: the system's folder picker opens, a folder under "On My iPhone" is chosen and its archives are
   copied (three small files that stand in for archives; an English archive and a text file beside them are left).
 
+**Auto save and continue** ([AUTOSAVE.md](AUTOSAVE.md)), build 0.1.5:
+
+* On KiriKit's Mac harness, `tools/autosave/mac_check.py`, five starts of the game, all as they have to be. In a
+  game without saves 23 lines are read: a save is written at each page where two seconds have passed since the
+  last (six of seven pages), in 4 ms, 105 KB. The game is killed. The next start goes on at the first line of the
+  page of the last save, at its eighth frame, with the same music and settings as before; a picture of the screen
+  shows the page as it was. A save asked for as the app asks when it leaves the screen is written, with the pages
+  before it (277 KB after three pages). A start with the logo in its way goes on from that page too. At the title,
+  reached by a start and by the game's own way back, a save that is asked for is refused and the file stays as it
+  is. A file that is no save leaves the game at its title, without a message box.
+* In the Simulator: the launcher's card and switch; "Start game" without a save and "Continue" with one, and when
+  the place was saved last. The game saves while it is read, saves again when another app comes to the front (the
+  log says so and the file is the larger one), goes on when it is brought back, and after the app was ended the next
+  start is at the page that was on the screen, in the middle of the prologue's first day.
+
+**The touch controls**, build 0.1.5, in the Simulator, the mouse standing in for one finger and for two (with the
+Option key): a finger held for a second opens the game's menu, and lifting it is no tap; a tap with two fingers
+closes the menu again; two fingers held for three and a half seconds skip through the pages for as long as they are
+held, and lifting them opens no menu; taps read on as before. The launcher lists the controls.
+
 ## Not checked yet
 
-* **A real iPhone or iPad**: sound by ear, speed, memory, heat, a long session.
+* **A real iPhone or iPad**: sound by ear, speed, memory, heat, a long session. The game was reported from an
+  iPhone as running, with the game folder copied in through the Files app (build 0.1.4).
+* **Auto save and the touch controls on a device**: real fingers, and the system ending the app while it is in the
+  background. In the Simulator the app was ended from outside after it had left the screen.
 * **The import from Files on a device** (a copy of 5 GB, from the device or from iCloud Drive). Its rules are
   checked, and the picker and a small copy in the Simulator; a real iPhone and a folder in iCloud Drive are not.
   The picker the builds up to 0.1.3 had was reported from a real iPhone as not reacting; 0.1.4 has another.
@@ -77,8 +100,8 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
 * **The save and load menus, the flow chart's own screen, the settings, the extras**, and the opening films.
 * **The optional archives** `patch_vita_ost.xp3` and `patch_h.xp3`: the app gives them to the engine when they are
   in the folder; neither was tried.
-* **Leaving the game and starting it again from the launcher**, and the app going to the background and back.
-  The engine can crash while a game is quitting (two of 719 runs of the pass above).
+* **Leaving the game and starting it again from the launcher** without ending the app. The engine can crash while
+  a game is quitting (two of 719 runs of the pass above).
 * **A word's sound by ear**, and whether the game's sound goes on beside it on a device.
 
 ## Known limits
@@ -90,4 +113,6 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
 * The text of a choice cannot be looked up: a tap on a choice takes it.
 * The patch's switches that live in the PC version's menu bar (soundtrack version and others) have no place in the
   app yet.
-* No auto save and continue yet, and no sending of lines to a VN Mining Server.
+* After an ending, or after "Return Top", the auto save still holds the last page of the story, and "Continue"
+  goes back to it.
+* No sending of lines to a VN Mining Server.
