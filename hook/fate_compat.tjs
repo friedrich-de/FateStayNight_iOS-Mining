@@ -83,6 +83,12 @@
 //
 // The game makes its message layers anew now and then (kag.allocateMessageLayers), so that is
 // where the new ones are tied.
+//
+// The history (the lines read before) draws its furigana by itself, in the middle of the
+// function that draws a page of it, one pixel deep in the word's row. There the text and its
+// furigana all go through the layer's drawText, and a reading is known by its font: less than
+// half as high as the text of the page drawn so far (the game takes 0.43 of the text's height).
+// Those are drawn higher by the same lift.
 
 if (typeof(global.__ruby) !== "Object" || global.__ruby === null)
 {
@@ -90,6 +96,7 @@ if (typeof(global.__ruby) !== "Object" || global.__ruby === null)
 }
 global.__ruby.lift = 2;      // how much higher the furigana are drawn
 global.__ruby.layers = 0;    // message layers tied since the start
+global.__ruby.history = false;  // the history is tied
 global.__ruby.problem = "";  // the last thing that went wrong in here
 
 // One message layer: its furigana go through here.
@@ -117,6 +124,63 @@ global.__ruby.tie = function(layer)
 		return this.__ruby_drawRuby(dx, dy, cw, text);
 	} incontextof layer;
 	global.__ruby.layers++;
+};
+
+// The history: its furigana are lifted while a page of it is drawn.
+global.__ruby.tieHistory = function(history)
+{
+	if (typeof(history) !== "Object" || history === null || !isvalid(history)
+		|| typeof(history.drawPage) !== "Object" || typeof(history.drawText) !== "Object"
+		|| typeof(history.__ruby_drawText) !== "undefined")
+	{
+		return;
+	}
+	history.__ruby_page = false;  // a page is being drawn
+	history.__ruby_high = 0;      // the highest font of that page so far: the text's
+	history.__ruby_drawPage = history.drawPage;
+	history.drawPage = function()
+	{
+		this.__ruby_page = true;
+		this.__ruby_high = 0;
+		var result;
+		try
+		{
+			result = this.__ruby_drawPage(...);
+		}
+		catch (e)
+		{
+			this.__ruby_page = false;
+			throw e;
+		}
+		this.__ruby_page = false;
+		return result;
+	} incontextof history;
+	history.__ruby_drawText = history.drawText;
+	history.drawText = function(x, y, rest*)
+	{
+		if (this.__ruby_page)
+		{
+			var high = this.font.height;
+			if (high > this.__ruby_high)
+			{
+				this.__ruby_high = high;
+			}
+			else if (high * 2 <= this.__ruby_high)
+			{
+				var lift = +global.__ruby.lift;
+				if (this.verticalView)
+				{
+					x += lift;
+				}
+				else
+				{
+					y -= lift;
+				}
+			}
+		}
+		return this.__ruby_drawText(x, y, rest*);
+	} incontextof history;
+	global.__ruby.history = true;
 };
 
 // Every message layer the game has now.
@@ -155,6 +219,7 @@ global.__ruby.tieAll = function()
 			return;
 		}
 		global.__ruby.tieAll();
+		global.__ruby.tieHistory(kag.historyLayer);
 		if (typeof(kag.allocateMessageLayers) === "Object" && typeof(kag.__ruby_allocateMessageLayers) === "undefined")
 		{
 			kag.__ruby_allocateMessageLayers = kag.allocateMessageLayers;
