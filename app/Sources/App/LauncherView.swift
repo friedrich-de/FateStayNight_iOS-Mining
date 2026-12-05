@@ -38,14 +38,22 @@ struct LauncherView: View {
             .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .onAppear { model.refresh() }
+        .onAppear {
+            model.refresh()
+            #if DEBUG
+            // For checks in the Simulator (docs/DEVELOPING.md): the folder picker at once.
+            if ProcessInfo.processInfo.environment["FSN_PICK"] != nil { showingImporter = true }
+            #endif
+        }
         .task { await mining.load() }
         // The settings are long: they get the whole screen, not a sheet's part of it.
         .fullScreenCover(isPresented: $showingMining) { MiningSettingsView(model: mining) }
-        .fileImporter(isPresented: $showingImporter,
-                      allowedContentTypes: [.folder]) { result in
-            guard case .success(let url) = result else { return }
-            model.importFolder(url)
+        .sheet(isPresented: $showingImporter) {
+            FolderPicker { url, lent in
+                showingImporter = false
+                if let url { model.importFolder(url, lent: lent) }
+            }
+            .ignoresSafeArea()
         }
     }
 
@@ -94,11 +102,17 @@ struct LauncherView: View {
         GroupBox(model.gameFolder == nil ? "Import the game files" : "Manage files") {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Option 1: connect this device to a computer with a cable, open its files (on a Mac: select it in the Finder, then Files › Fate/stay night) and drag the game folder in.")
-                Text("Option 2: save the game folder to the Files app first, then import it with the button below. Only the Japanese game is copied, about 5 GB; the English archives and the high-resolution pictures are left out.")
+                Text("Option 2: save the game folder to the Files app first (on this device or in iCloud Drive), then press the button below, open that folder in the picker and press Open. Only the Japanese game is copied, about 5 GB; the English archives and the high-resolution pictures are left out.")
+                Text("Option 3: in the Files app itself, copy the game folder into On My iPhone › Fate/stay night, then press Check again here.")
                 Button("Import a folder from Files…") { showingImporter = true }
                     .disabled(model.importing)
                 if model.importing {
                     ProgressView(model.importProgress, value: model.importFraction)
+                    Text("A file that is still in iCloud is fetched first, which takes as long as the download does. Keep the app open.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if let result = model.importResult {
+                    Label(result, systemImage: model.importFailed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(model.importFailed ? Color.orange : Color.green)
                 }
                 Button("Check again") { model.refresh() }
             }

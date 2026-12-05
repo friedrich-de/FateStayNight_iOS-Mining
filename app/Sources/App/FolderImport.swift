@@ -27,7 +27,8 @@ enum FolderImport {
         if source.resolvingSymlinksInPath().standardizedFileURL == target.resolvingSymlinksInPath().standardizedFileURL {
             return
         }
-        let names = try fm.contentsOfDirectory(atPath: source.path).filter(GamePaths.isUsed).sorted()
+        var names: [String] = []
+        try coordinated(source) { folder in names = try usedNames(in: folder) }
         guard names.contains(where: { $0.lowercased() == "data.xp3" }) else { throw ImportError.noGame }
         guard !fm.fileExists(atPath: target.path) else { throw ImportError.alreadyExists }
         let staging = documents.appendingPathComponent(".import-\(UUID().uuidString)", isDirectory: true)
@@ -38,10 +39,12 @@ enum FolderImport {
             }
         }
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-        let sizes = names.map { name -> Int64 in
+        var sizes = names.map { name -> Int64 in
             let values = try? source.appendingPathComponent(name).resourceValues(forKeys: [.fileSizeKey])
             return Int64(values?.fileSize ?? 0)
         }
+        // A file that is not on the device yet may not tell its size: then every file counts the same.
+        if sizes.contains(0) { sizes = sizes.map { _ in 1 } }
         let total = max(sizes.reduce(0, +), 1)
         var done: Int64 = 0
         for (index, name) in names.enumerated() {
@@ -53,16 +56,36 @@ enum FolderImport {
         try fm.moveItem(at: staging, to: target)
     }
 
+    /// The names of a folder's files that the app uses. A file iCloud Drive has not fetched yet
+    /// can be listed as a placeholder (".voice.xp3.icloud"): it counts under its own name, and
+    /// the copy fetches it.
+    static func usedNames(in folder: URL) throws -> [String] {
+        var names = Set<String>()
+        for listed in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
+            var name = listed
+            if name.hasPrefix("."), name.hasSuffix(".icloud") {
+                name = String(name.dropFirst().dropLast(".icloud".count))
+            }
+            if GamePaths.isUsed(name) { names.insert(name) }
+        }
+        return names.sorted()
+    }
+
     /// One file, read the way a file provider wants it: a file in iCloud Drive that is not on
     /// the device yet is fetched first, and the copy waits for it.
     private static func copyCoordinated(_ file: URL, to target: URL) throws {
+        try coordinated(file) { readable in try FileManager.default.copyItem(at: readable, to: target) }
+    }
+
+    /// Reads a file or folder under a file coordinator.
+    private static func coordinated(_ item: URL, _ read: (URL) throws -> Void) throws {
         var coordination: NSError?
-        var copying: Error?
-        NSFileCoordinator().coordinate(readingItemAt: file, options: .withoutChanges, error: &coordination) { readable in
-            do { try FileManager.default.copyItem(at: readable, to: target) }
-            catch { copying = error }
+        var reading: Error?
+        NSFileCoordinator().coordinate(readingItemAt: item, options: .withoutChanges, error: &coordination) { readable in
+            do { try read(readable) }
+            catch { reading = error }
         }
         if let coordination { throw coordination }
-        if let copying { throw copying }
+        if let reading { throw reading }
     }
 }

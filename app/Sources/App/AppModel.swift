@@ -12,6 +12,9 @@ final class AppModel: ObservableObject {
     @Published var importing = false
     @Published var importProgress = ""
     @Published var importFraction = 0.0
+    /// How the last import ended, for the place where it was begun.
+    @Published var importResult: String?
+    @Published var importFailed = false
 
     init() {
         refresh()
@@ -20,6 +23,10 @@ final class AppModel: ObservableObject {
         AppModel.runKitCalls()
         if ProcessInfo.processInfo.environment["FSN_AUTOSTART"] != nil, canStart {
             playing = true
+        }
+        // FSN_IMPORT names a folder to import as if it had been picked.
+        if let folder = ProcessInfo.processInfo.environment["FSN_IMPORT"] {
+            importFolder(URL(fileURLWithPath: folder, isDirectory: true), lent: false)
         }
         #endif
     }
@@ -76,14 +83,17 @@ final class AppModel: ObservableObject {
     }
 
     /// Copies the game's archives out of a folder picked in the Files app into Documents.
-    func importFolder(_ url: URL) {
+    /// `lent` says that the picker's answer opened the folder for this app
+    /// (`startAccessingSecurityScopedResource`); it is given back when the copy has ended.
+    func importFolder(_ url: URL, lent: Bool) {
         importing = true
         importFraction = 0
-        importProgress = "Copying from \(url.lastPathComponent)…"
+        importResult = nil
+        importFailed = false
+        importProgress = "Reading \(url.lastPathComponent)…"
         let documents = GamePaths.documents
         Task.detached {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            defer { if lent { url.stopAccessingSecurityScopedResource() } }
             let failure: String?
             do {
                 try FolderImport.copy(url, into: documents) { name, fraction in
@@ -99,7 +109,8 @@ final class AppModel: ObservableObject {
             await MainActor.run {
                 self.importing = false
                 self.importProgress = ""
-                self.errorMessage = failure
+                self.importFailed = failure != nil
+                self.importResult = failure ?? "The game files of \(url.lastPathComponent) are in."
                 self.refresh()
             }
         }

@@ -87,6 +87,15 @@ struct FolderImportTests {
             check(false, "a folder without data.xp3 is refused as no game: \(error)")
         }
 
+        // A folder in iCloud Drive whose files are not on the device yet: placeholders stand for them.
+        let cloud = root.appendingPathComponent("picked/Cloud", isDirectory: true)
+        try! fm.createDirectory(at: cloud, withIntermediateDirectories: true)
+        for name in ["data.xp3", ".voice.xp3.icloud", ".patch_lang_english.xp3.icloud", ".DS_Store", ".notes.txt.icloud"] {
+            try! Data([1]).write(to: cloud.appendingPathComponent(name))
+        }
+        check((try? FolderImport.usedNames(in: cloud)) == ["data.xp3", "voice.xp3"],
+              "a file that is still in iCloud counts under its own name: \((try? FolderImport.usedNames(in: cloud)) ?? [])")
+
         print(failures == 0 ? "ok: \(checks) checks" : "FAILED: \(failures) of \(checks) checks")
         exit(failures == 0 ? 0 : 1)
     }
