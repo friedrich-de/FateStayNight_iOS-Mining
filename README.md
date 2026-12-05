@@ -15,7 +15,7 @@ installed, and you bring its folder onto the device yourself. The app plays the 
 
 * **The engine** is [KiriKit](https://github.com/OWCramer/KiriKit) (MPL-2.0): the KiriKiri core of
   [krkr2](https://github.com/2468785842/krkr2) with an environment of its own for iOS. It runs the game's own scripts.
-  This repository builds it from its source at a pinned commit with a small patch
+  This repository builds it from its source at a pinned commit with two small patches
   ([engine/](engine/)).
 * **The mining kit** ([kit/](kit/)) is the one of
   [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining): dictionaries in
@@ -75,8 +75,9 @@ To update, install over the app with the same Apple ID; that keeps the game file
 
 * **With a cable**: connect the device to a computer, open the device's files (on a Mac: select it in the Finder's
   sidebar, then the Files tab) and drag the game folder onto the app.
-* **From the Files app**: save the game folder to Files first, then press "Import a folder from Files…" in the
-  launcher. Only the archives the app uses are copied.
+* **From the Files app**: save the game folder to Files first (on the device or in iCloud Drive), then press
+  "Import a folder from Files…" in the launcher and choose that folder. Only the archives the app uses are
+  copied; what is still in iCloud is fetched while it is copied.
 
 Once the launcher says "Game files found", the game can be started.
 
