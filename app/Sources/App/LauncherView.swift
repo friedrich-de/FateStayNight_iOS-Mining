@@ -85,8 +85,12 @@ struct LauncherView: View {
         GroupBox("Your place in the story") {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Auto save and continue", isOn: $keepsPlace)
-                Text("Saves without a sound every \(GamePaths.autosaveLines) lines and when you leave the app, into a slot of its own that the game's menus do not show. The next start goes on at the page you were reading. The title is still there: the game's menu leads to it.")
+                Text("Saves without a sound at every page you read and when you leave the app, into a slot of its own that the game's menus do not show and that none of your saves is in. The next start goes on at the beginning of the page you were reading. The title is still there: the game's menu leads to it.")
                     .font(.footnote).foregroundStyle(.secondary)
+                if let saved = GamePaths.autosaveDate {
+                    Text("Your place was last saved \(saved.formatted(date: .abbreviated, time: .shortened)).")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

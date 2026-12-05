@@ -25,7 +25,8 @@ typedef struct OreConfig {
 	const char *hook_path; /* the mining hook (hook/fate_mining.tjs), or NULL */
 	const char *font_path; /* a font for text the game draws without one of its own, or NULL */
 	const char *autosave_path; /* the auto save's script (hook/fate_autosave.tjs), or NULL */
-	int autosave_lines;    /* above 0: the game saves by itself every so many lines and when it is paused or closed */
+	int autosave_lines;    /* above 0: the game saves by itself when so many lines were read and a new page was begun
+	                          (1: at every page), and when it is paused or closed */
 	int resume;            /* 1: the game goes on from that save, when there is one */
 } OreConfig;
 

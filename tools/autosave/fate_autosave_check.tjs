@@ -1,0 +1,132 @@
+// Test driver inside the game (ASCII only) for auto save and continue (hook/fate_autosave.tjs),
+// on an engine that is driven by frames alone, as KiriKit's Mac harness is. mac_check.py runs
+// it after the mining hook and the auto save's script.
+//
+// It reads as a player does: where the text waits for a click it clicks, and it counts the
+// lines by what the mining hook knows of the page. What it sees goes to the log, one line
+// each, the parts set apart by " | ":
+//
+//     AUTOCHECK saved | N | <place> | <first line of the page>
+//         the auto save wrote its Nth save
+//     AUTOCHECK first | <place> | <where the line begins in its page> | <line>
+//         the first line that waited for a click after the start
+//     AUTOCHECK read | N | <place> | <first line of the page> | <the auto save's state>
+//         N lines were read; the driver stands still from here on
+//     AUTOCHECK title | <place> | <the auto save's state>
+//         the title's menu is up (asked for with global.__checkTitle); it stands still from here on
+//     AUTOCHECK gave up | <where the game stands>
+//         nothing of that came in two minutes
+//
+// <place> is the place a save would hold, as the auto save names it: "<script>:<label>".
+//
+// Set before this script runs: global.__checkLines = N, the lines to read (0: only the first
+// line is noted), or global.__checkTitle = 1.
+
+(function()
+{
+	var c = global.__check = %[
+		lines: typeof(global.__checkLines) != "undefined" ? +global.__checkLines : 0,
+		title: typeof(global.__checkTitle) != "undefined",
+		read: 0, key: "", saves: 0, at: 0, turns: 0, first: false, done: false, last: "", same: 0, titled: 0
+	];
+
+	// The page as the mining hook has it: %[first, start, text], the page's first line, where
+	// its last line begins and that line. void without a page.
+	c.page = function()
+	{
+		var layer = global.__mine.current();
+		if (layer === void) return void;
+		var page = global.__mine.of(layer);
+		var n = page.chars.count;
+		if (n == 0) return void;
+		var line = global.__mine.lineAt(page, n - 1);
+		var end = page.marks.count > 0 ? page.marks[0] : n;
+		var first = "", text = "";
+		for (var i = 0; i < n; i++)
+		{
+			var ch = page.chars[i].c;
+			first += ch if i < end;
+			text += ch if i >= line.start && i < line.end;
+		}
+		return %[first: first, start: line.start, text: text];
+	};
+
+	c.say = function(what)
+	{
+		global.Debug.message("AUTOCHECK " + what);
+	};
+
+	c.handler = function(tick)
+	{
+		var c = global.__check;
+		if (typeof(global.__auto) != "Object") return;
+		var a = global.__auto;
+		var kag = global.kag;
+		// Every frame: a save the auto save wrote.
+		if (a.saves != c.saves)
+		{
+			c.saves = a.saves;
+			var page = c.page();
+			c.say("saved | " + a.saves + " | " + a.place() + " | " + (page === void ? "" : page.first));
+		}
+		if (c.done || tick - c.at < 100) return;
+		c.at = tick;
+		c.turns++;
+		var stands = kag.conductor.curStorage + ":" + kag.conductor.curLine;
+		if (c.turns > 1200)
+		{
+			c.done = true;
+			c.say("gave up | " + stands);
+			return;
+		}
+		var place = a.place();
+		if (c.title)
+		{
+			// The title's menu: its place is noted and the script has stood for a second.
+			if (place.indexOf("\x30bf\x30a4\x30c8\x30eb") == 0 && ++c.titled >= 10)
+			{
+				c.done = true;
+				c.say("title | " + place + " | " + a.state());
+			}
+			else if (c.titled == 0)
+				kag.onPrimaryClick();   // through the logo and the note before the title
+			return;
+		}
+		if (kag.clickWaiting)
+		{
+			var page = c.page();
+			if (page !== void)
+			{
+				var key = place + "|" + page.start + "|" + page.text;
+				if (key != c.key)
+				{
+					c.key = key;
+					c.read++;
+					if (!c.first)
+					{
+						c.first = true;
+						c.say("first | " + place + " | " + page.start + " | " + page.text);
+					}
+					if (c.read >= c.lines)
+					{
+						c.done = true;
+						c.say("read | " + c.read + " | " + place + " | " + page.first + " | " + a.state());
+						return;
+					}
+				}
+			}
+			kag.onPrimaryClick();
+			return;
+		}
+		// Not at a click wait: a click where the game has stood for a while (a wait, a picture coming in).
+		if (stands != c.last)
+		{
+			c.last = stands;
+			c.same = 0;
+		}
+		else if (++c.same >= 5)
+			kag.onPrimaryClick();
+	};
+
+	global.System.addContinuousHandler(c.handler);
+})();

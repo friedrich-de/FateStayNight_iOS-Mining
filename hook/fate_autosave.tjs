@@ -1,33 +1,48 @@
 // Auto save and continue for Fate/stay night [Realta Nua] Ultimate Edition (ASCII only).
 //
 // With the app's switch on, the game keeps the reader's place by itself: it saves without a
-// sound every few lines and when the app leaves the screen, into a slot of its own, and the
-// next start goes on from there.
+// sound at every page that is read and when the app leaves the screen, into a slot of its
+// own, and the next start goes on from there.
 //
 // The save is the game's own (kag.saveBookMark), so it holds what any save of the game holds
 // and comes back the way any load does: at the beginning of the page that was being read.
-// The slot is 1200. The game keeps its saves in slots 0 to 959 (the last ten are the quick
-// saves) and shows only those in its menus; from 999 on it names the files "data<N>.ksd" and
-// uses them for itself (1000 for its own restart). So this save is "data1200.ksd" in the save
-// folder, no menu shows it, and no save of the player's can be written over it.
+// The game notes a place to save at every page (a label "*pageN|" of a scene's script) and a
+// save holds the last place noted; so one save a page keeps all there is to keep.
+//
+// The slot is 1200. The game keeps the player's saves in slots 0 to 959 (the last ten are the
+// quick saves) and shows only those in its menus; from 999 on it names the files
+// "data<N>.ksd" and uses them for itself (999 for the way back to the title, 1000 for its own
+// restart). So this save is "data1200.ksd" in the save folder, no menu shows it, and no save
+// of the player's is written over.
 //
 // The app runs this script after the mining hook and then calls:
-//   global.__auto.start(lines, resume)   lines: save every so many lines (0: never);
-//                                        resume: go on from the save at this start
+//   global.__auto.start(lines, resume)   lines: save when so many lines were read since the
+//                                        last save and a new page was begun (0: never; 1: at
+//                                        every page); resume: go on from the save at this start
 //   global.__auto.resume()               every frame until it answers something else than 0:
 //                                        1 when the save was loaded, -1 when there is none
-//   global.__auto.save(1)                when the app leaves the screen or the game is closed
+//   global.__auto.save(1)                when the app leaves the screen or the game is closed:
+//                                        1 when a save was written
+//   global.__auto.state()                where the auto save stands (JSON), for checks
+//
+// Every function is written so that it never throws into the game. (Each global is named as
+// one: called as a member of the dictionary, a function finds a plain "System" in the
+// dictionary first, where it is void.)
 
 global.__auto = %[
-	version: 1,
+	version: 2,
 	slot: 1200,
+	apart: 2000,    // milliseconds between two saves nobody asked for: fast-forward passes many pages in one second
 	every: 0,       // lines between two saves; 0: off
-	lines: 0,       // lines since the last save
-	last: 0,        // when the last save was taken (tick count)
-	saves: 0,       // saves taken since the start
+	lines: 0,       // lines read since the last save
+	fresh: false,   // the game has noted a place since the last save
+	last: 0,        // when the last save was written (tick count)
+	took: 0,        // how long the last save took (milliseconds)
+	saves: 0,       // saves written since the start
 	want: false,    // the place is still to be loaded
-	resumed: 0,
-	problem: ""
+	resumed: 0,     // 1: this start went on from the save
+	broken: false,  // a save could not be written: none is tried again before the next start
+	problem: ""     // the last thing that went wrong
 ];
 
 // The save's file, as the game names it.
@@ -36,38 +51,84 @@ global.__auto.file = function()
 	return global.kag.getBookMarkFileNameAtNum(global.__auto.slot);
 };
 
-// Takes the save when the game would take one of the player's now. Between two saves that
-// nobody asked for lie two seconds at least: fast-forward passes many lines in one.
+// The script the place stands in that the game noted last (the place a save would hold), and
+// its label: "<script>:<label>". "" before the game noted any.
+global.__auto.place = function()
+{
+	var core = global.kag.pcflags;
+	if (typeof(core) !== "Object" || core === null)
+	{
+		return "";
+	}
+	var conductor = core.mainConductor;
+	if (typeof(conductor) !== "Object" || conductor === null || conductor.storageName === void)
+	{
+		return "";
+	}
+	return conductor.storageName + ":" + core.currentLabel;
+};
+
+// Whether that place is one of the story's. The title is a place to the game too (it is what
+// the way back to the title loads); a save of it would put the title where the reader's page
+// was. The same goes for the start script's menu for testers.
+global.__auto.inStory = function()
+{
+	var place = global.__auto.place().toLowerCase();
+	if (place == "" || place.indexOf("first.ks:") == 0)
+	{
+		return false;
+	}
+	return place.indexOf("\x30bf\x30a4\x30c8\x30eb") != 0;  // the title's script, "taitoru.ks" in katakana
+};
+
+// Writes the save when the game has noted a place of the story that is not saved yet.
+// Between two saves that nobody asked for lie two seconds at least. A save that was asked for
+// also writes what the game keeps beside its saves (what was read, the settings), which it
+// otherwise writes when it is closed: an app is ended without that.
 global.__auto.save = function(asked)
 {
+	var a = global.__auto;
 	try
 	{
-		var a = global.__auto;
 		var kag = global.kag;
-		if (a.every <= 0 || a.want || !kag.canStore())
+		if (a.every <= 0 || a.want || a.broken)
 		{
 			return 0;
 		}
-		var now = global.System.getTickCount();
-		if (!asked && a.last != 0 && now - a.last < 2000)
+		var written = 0;
+		if (a.fresh && kag.canStore() && global.__auto.inStory())
 		{
-			return 0;
+			var now = global.System.getTickCount();
+			if (asked || a.last == 0 || now - a.last >= a.apart)
+			{
+				// The game's save also notes "nothing has changed since the last save", and with
+				// that the game stops warning a player who leaves for the title or closes the
+				// game that the place is in none of their saves. This save is not one of theirs.
+				var known = typeof(kag.isChangedAfterSaving) !== "undefined";
+				var changed = known ? kag.isChangedAfterSaving : void;
+				var done = kag.saveBookMark(a.slot, true);
+				kag.isChangedAfterSaving = changed if known;
+				if (!done)
+				{
+					a.broken = true;
+					a.problem = "save: the game did not write it";
+					return 0;
+				}
+				a.took = global.System.getTickCount() - now;
+				a.last = now;
+				a.lines = 0;
+				a.fresh = false;
+				a.saves++;
+				written = 1;
+			}
 		}
-		if (!kag.saveBookMark(a.slot, true))
-		{
-			return 0;
-		}
-		// What the game keeps beside its saves (what was read, the settings), which it
-		// otherwise writes when it is closed: an app can be ended without that.
 		kag.saveSystemVariables() if asked;
-		a.last = now;
-		a.lines = 0;
-		a.saves++;
-		return 1;
+		return written;
 	}
 	catch (e)
 	{
-		global.__auto.problem = "save: " + e.message;
+		a.broken = true;
+		a.problem = "save: " + e.message;
 		return 0;
 	}
 };
@@ -102,6 +163,14 @@ global.__auto.start = function(lines, resume)
 				global.__auto.onWait();
 				return this.__auto_showPageBreak(...);
 			} incontextof kag;
+			// The game notes a place: there is something to save again.
+			kag.__auto_storeFlags = kag.storeFlags;
+			kag.storeFlags = function()
+			{
+				var result = this.__auto_storeFlags(...);
+				global.__auto.fresh = true;
+				return result;
+			} incontextof kag;
 		}
 		a.every = int(+lines);
 		a.want = resume ? true : false;
@@ -114,19 +183,21 @@ global.__auto.start = function(lines, resume)
 	}
 };
 
-// Goes on from the save, once the game's start script has done its part (the logo that
-// follows it is cut short by the load).
+// Goes on from the save, once the game's start script has done its part and has jumped to the
+// title's script: the game is set up then, and nothing of the title shows yet (what the
+// title's script has begun, its logo, is cut short by the load, as by any load).
 global.__auto.resume = function()
 {
+	var a = global.__auto;
 	try
 	{
-		var a = global.__auto;
 		var kag = global.kag;
 		if (!a.want)
 		{
 			return -1;
 		}
-		if (kag.conductor.curStorage == "first.ks")
+		var storage = ("" + kag.mainConductor.curStorage).toLowerCase();
+		if (storage == "" || storage == "first.ks")
 		{
 			return 0;
 		}
@@ -135,15 +206,68 @@ global.__auto.resume = function()
 		{
 			return -1;
 		}
-		kag.loadBookMark(a.slot);
+		// The title's script begins by turning the player's setting "show effects at once" off
+		// for its logo, and puts it back only before its menu, which this start never comes to.
+		if (typeof(global.es) !== "undefined")
+		{
+			kag.sflags.effectSkip = global.es;
+		}
+		// And it lets the game ask before it is closed, as the patch does where it loads a
+		// save at the start by itself.
+		kag.askOnClose = true;
+		if (!kag.loadBookMark(a.slot))
+		{
+			// A save that cannot be read: the game has said so, and its title goes on.
+			a.problem = "resume: the game could not read the save";
+			return -1;
+		}
 		a.resumed = 1;
 		a.lines = 0;
+		a.fresh = false;
 		return 1;
 	}
 	catch (e)
 	{
-		global.__auto.want = false;
-		global.__auto.problem = "resume: " + e.message;
+		a.want = false;
+		a.problem = "resume: " + e.message;
+		try
+		{
+			// A save that was read but could not be gone on from leaves the game nowhere:
+			// the title, from the beginning of its script.
+			global.kag.process("first.ks", "*totitle");
+		}
+		catch (e2)
+		{
+			a.problem += " / " + e2.message;
+		}
 		return -1;
+	}
+};
+
+// Where the auto save stands: {"every", "lines", "fresh", "saves", "took", "resumed",
+// "waiting", "broken", "canStore", "place", "problem"}.
+global.__auto.state = function()
+{
+	try
+	{
+		var a = global.__auto;
+		var q = function(s)
+		{
+			s = "" + s;
+			var out = "\"";
+			for (var i = 0, n = s.length; i < n; i++)
+			{
+				var c = s.charAt(i);
+				out += (c == "\\" || c == "\"") ? "\\" + c : (#c < 0x20 ? " " : c);
+			}
+			return out + "\"";
+		};
+		return "{\"every\":%d,\"lines\":%d,\"fresh\":%s,\"saves\":%d,\"took\":%d,\"resumed\":%d,\"waiting\":%s,\"broken\":%s,\"canStore\":%s,\"place\":%s,\"problem\":%s}".sprintf(
+			a.every, a.lines, a.fresh ? "true" : "false", a.saves, a.took, a.resumed, a.want ? "true" : "false",
+			a.broken ? "true" : "false", global.kag.canStore() ? "true" : "false", q(global.__auto.place()), q(a.problem));
+	}
+	catch (e)
+	{
+		return "{\"problem\":\"state\"}";
 	}
 };

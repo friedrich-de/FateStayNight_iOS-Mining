@@ -33,12 +33,13 @@ struct OreEngine {
 	bool hooked = false;
 	int hook_tries = 0;
 
-	// Auto save and continue (hook/fate_autosave.tjs): the script's name in the work folder,
-	// how many lines lie between two saves (0: off), and whether this start is still to go on
-	// from the save.
+	// Auto save and continue (hook/fate_autosave.tjs, docs/AUTOSAVE.md): the script's name in
+	// the work folder, how many lines lie between two saves (0: off), whether this start is
+	// still to go on from the save, and for how many frames that has been asked.
 	std::string auto_name;
 	int auto_lines = 0;
 	bool auto_on = false, resume = false, resuming = false;
+	int resume_tries = 0;
 
 	// The picture of the last frame, as the app takes it.
 	const uint8_t *pixels = nullptr;
@@ -211,7 +212,7 @@ void install_hook(OreEngine &e) {
 		    && started == "1") {
 			e.auto_on = true;
 			e.resuming = e.resume;
-			log_info("auto save: every %d lines%s", e.auto_lines, e.resume ? ", going on from the save" : "");
+			log_info("auto save: on%s", e.resume ? ", going on from the save" : "");
 		} else {
 			log_info("auto save: not running (%s)", ran ? started.c_str() : out.c_str());
 		}
@@ -219,13 +220,18 @@ void install_hook(OreEngine &e) {
 }
 
 // Going on from the auto save: asked every frame until the game's start script is through and
-// the save is loaded, or there is none.
+// the save is loaded, or there is none. The start script takes a second or two; after a
+// minute of frames the game is left to its title.
 void resume_step(OreEngine &e) {
 	std::string out;
-	if (evaluate("global.__auto.resume()", out) && out == "0") return;
+	if (evaluate("global.__auto.resume()", out) && out == "0" && ++e.resume_tries < 3600) return;
 	e.resuming = false;
 	if (out == "1") {
-		log_info("auto save: the game goes on from the save");
+		log_info("auto save: the game goes on from the save, %d frames after its start", e.resume_tries);
+	} else if (out == "0") {
+		// Given up: the script saves again from here on.
+		evaluate("global.__auto.want = false", out);
+		log_info("auto save: the game's start script did not end; the save is left alone");
 	} else {
 		std::string problem;
 		evaluate("global.__auto.problem", problem);
@@ -233,11 +239,12 @@ void resume_step(OreEngine &e) {
 	}
 }
 
-// The auto save, asked for: before the game is paused or closed.
+// The auto save, asked for: before the game is paused or closed. Not while the game waits
+// inside a frame for the answer to a message box: its scripts are in the middle of a step.
 void save_place(OreEngine &e) {
-	if (!e.started || e.quit || !e.auto_on) return;
+	if (!e.started || e.quit || !e.auto_on || e.asking) return;
 	std::string out;
-	if (evaluate("global.__auto.save(1)", out)) log_info("auto save: %s", out == "1" ? "saved" : "not at a place to save");
+	if (evaluate("global.__auto.save(1)", out)) log_info("auto save: %s", out == "1" ? "saved" : "nothing new to save");
 }
 
 void take_picture(OreEngine &e) {
