@@ -23,11 +23,13 @@ typedef struct OreConfig {
 	const char *work_dir;  /* writable folder the game is laid out in: links to the archives, the saves, the hook */
 	const char *compat_path; /* what the patch's scripts miss on this engine (hook/fate_compat.tjs), or NULL */
 	const char *hook_path; /* the mining hook (hook/fate_mining.tjs), or NULL */
+	const char *touch_path; /* the game's sliders for a finger (hook/fate_touch.tjs), or NULL */
 	const char *font_path; /* a font for text the game draws without one of its own, or NULL */
 	const char *autosave_path; /* the auto save's script (hook/fate_autosave.tjs), or NULL */
 	int autosave_lines;    /* above 0: the game saves by itself when so many lines were read and a new page was begun
 	                          (1: at every page), and when it is paused or closed */
 	int resume;            /* 1: the game goes on from that save, when there is one */
+	const char *choices_path; /* the save at every choice (hook/fate_choices.tjs), or NULL: the game writes none */
 	int hd;                /* 1: the patch's high-resolution pictures, when patch_hd.xp3 is in the game folder */
 } OreConfig;
 
@@ -51,6 +53,11 @@ uint64_t ore_frame_serial(OreEngine *engine);
 void ore_mouse_move(OreEngine *engine, int x, int y);
 void ore_mouse_button(OreEngine *engine, int button /*0 left,1 right,2 middle*/, int down);
 void ore_mouse_wheel(OreEngine *engine, int delta /* +120 = away from the user */);
+/* A finger came down at a place of the picture. 1 when it is on one of the game's sliders or
+   on the slider's bar (hook/fate_touch.tjs): the mouse is then to be pressed at (*press_x,
+   *press_y), the middle of the slider's knob, and moved with the finger until that is lifted,
+   along the bar only (*vertical: 0 = left and right, 1 = up and down). 0 when it is not. */
+int ore_touch_knob(OreEngine *engine, int x, int y, int *press_x, int *press_y, int *vertical);
 /* Windows virtual-key codes (VK_RETURN=0x0D, VK_CONTROL=0x11, ...). */
 void ore_key(OreEngine *engine, int vk, int down);
 

@@ -1,0 +1,320 @@
+// A save at every choice for Fate/stay night [Realta Nua] Ultimate Edition (ASCII only).
+//
+// With the app's switch on, the game writes a save by itself whenever it shows a choice: one
+// of its own saves, on its Save and Load screens like any other, so the reader can go back to
+// any choice of the story without having saved there.
+//
+// Where they go. The game's screens show 300 places for saves, 20 a page on 15 pages. The saves
+// of the choices take the places 101 to 300, pages 6 to 15, and of those only places that are
+// empty: no save of the player's is written over, wherever it lies, and pages 1 to 5 are the
+// player's alone. When no place on those pages is empty, the oldest save of a choice is written
+// over, so the pages hold the last 200 choices (the whole story has 111). A save the player
+// has locked on the game's screen, or has moved to pages 1 to 5, is the player's from then on.
+// The same choice shown again right after (a save of it was loaded) takes its own place again.
+//
+// What a save holds. It is the game's own save (kag.saveBookMark) and comes back as any save
+// does: at the beginning of the last page before the choice; one tap, and the choice is there.
+// Its picture shows the choice, its note names the answers ("Auto: ... / ..."). It is written
+// without the game's way back through the pages read before, which makes it a twentieth of
+// the size (about 100 kB).
+//
+// What is the player's and what is this script's is kept in the game's own settings file
+// (sf.autoChoiceSaves: for each save its file number, the choice, and the time the game noted
+// for it). A place that the player has saved to since has another time, and is left alone.
+//
+// The app runs this script after the others and calls:
+//   global.__choice.start()    every frame until it answers 1: the game makes the objects this
+//                              script ties itself to (the flow chart, the choices) while it starts
+//   global.__choice.state()    where it stands (JSON), for checks
+//
+// Every function is written so that it never throws into the game. (Each global is named as
+// one: called as a member of the dictionary, a function finds a plain "System" in the
+// dictionary first, where it is void.)
+
+global.__choice = %[
+	version: 1,
+	first: 100,      // the first place the saves may take (counted from 0: page 6, place 1)
+	count: 200,      // and how many places from there on
+	mark: "Auto: ",  // what the note of such a save begins with
+	tied: false,     // the game's objects are tied to this script
+	pending: void,   // the choice the game is about to show: %[key, note]
+	saves: 0,        // saves written since the start
+	last: -1,        // the file number of the last one
+	took: 0,         // how long it took (milliseconds)
+	problem: ""      // the last thing that went wrong
+];
+
+// The file number behind a place of the Save and Load screens. The player can swap two saves
+// there; the game keeps a table for that, which is empty until the screens were opened once.
+global.__choice.fileAt = function(place)
+{
+	var map = global.kag.sflags.convertSaveNoToFileNo;
+	if (typeof(map) === "Object" && map !== null && map.count > place && map[place] !== void)
+	{
+		return +map[place];
+	}
+	return place;
+};
+
+// Whether a save's file is there.
+global.__choice.exists = function(no)
+{
+	return global.Storages.isExistentStorage(global.kag.getBookMarkFileNameAtNum(no));
+};
+
+// The time the game noted for a save, as text ("" when there is none): to the millisecond
+// where the patch keeps it so, else to the minute.
+global.__choice.date = function(no)
+{
+	var kag = global.kag;
+	if (typeof(kag.bookMarkEpochDates) === "Object" && kag.bookMarkEpochDates !== null && kag.bookMarkEpochDates[no] !== void)
+	{
+		return "" + kag.bookMarkEpochDates[no];
+	}
+	var date = kag.bookMarkDates[no];
+	return date === void ? "" : "" + date;
+};
+
+// Whether a place is empty: no file, and no save noted by the game.
+global.__choice.empty = function(no)
+{
+	var date = global.kag.bookMarkDates[no];
+	return !global.__choice.exists(no) && (date === void || date == "");
+};
+
+// The saves of choices that are still this script's, oldest first: those whose file is there
+// with the time it was written at, on one of the pages they go to, and not locked.
+global.__choice.own = function()
+{
+	var c = global.__choice;
+	var kag = global.kag;
+	var kept = [];
+	var list = kag.sflags.autoChoiceSaves;
+	if (typeof(list) !== "Object" || list === null)
+	{
+		return kept;
+	}
+	var here = %[];
+	for (var i = 0; i < c.count; i++)
+	{
+		here[global.__choice.fileAt(c.first + i)] = true;
+	}
+	for (var i = 0, n = list.count; i < n; i++)
+	{
+		var entry = list[i];
+		if (typeof(entry) !== "Object" || entry === null || entry.no === void)
+		{
+			continue;
+		}
+		var no = +entry.no;
+		if (here[no] && !kag.bookMarkProtectedStates[no] && global.__choice.exists(no) && global.__choice.date(no) == entry.date)
+		{
+			kept.add(entry);
+		}
+	}
+	return kept;
+};
+
+// The file number a save of the choice `key` goes to, or -1 when there is none to have.
+global.__choice.pick = function(key, own)
+{
+	var c = global.__choice;
+	if (own.count > 0 && own[own.count - 1].key == key)
+	{
+		return +own[own.count - 1].no;
+	}
+	for (var i = 0; i < c.count; i++)
+	{
+		var no = global.__choice.fileAt(c.first + i);
+		if (global.__choice.empty(no))
+		{
+			return no;
+		}
+	}
+	return own.count > 0 ? +own[0].no : -1;
+};
+
+// Writes the save of a choice. 1 when it was written.
+global.__choice.write = function(key, note)
+{
+	var c = global.__choice;
+	try
+	{
+		var kag = global.kag;
+		if (kag.readOnlyMode || !kag.canStore())
+		{
+			return 0;
+		}
+		var own = global.__choice.own();
+		var no = global.__choice.pick(key, own);
+		if (no < 0)
+		{
+			c.problem = "write: no place is empty on the pages for these saves";
+			return 0;
+		}
+		var began = global.System.getTickCount();
+		if (typeof(kag.scflags.bookMarkComments) !== "Object" || kag.scflags.bookMarkComments === null)
+		{
+			kag.scflags.bookMarkComments = [];
+		}
+		var before = kag.scflags.bookMarkComments[no];
+		kag.scflags.bookMarkComments[no] = note;
+		if (!kag.saveBookMark(no, false))
+		{
+			kag.scflags.bookMarkComments[no] = before;
+			c.problem = "write: the game did not write it";
+			return 0;
+		}
+		var list = [];
+		for (var i = 0, n = own.count; i < n; i++)
+		{
+			list.add(own[i]) if +own[i].no != no;
+		}
+		list.add(%[no: no, key: key, date: global.__choice.date(no)]);
+		kag.sflags.autoChoiceSaves = list;
+		kag.saveSystemVariables();
+		c.took = global.System.getTickCount() - began;
+		c.last = no;
+		c.saves++;
+		return 1;
+	}
+	catch (e)
+	{
+		c.problem = "write: " + e.message;
+		return 0;
+	}
+};
+
+// The game's flow chart has taken its next step. The answer 2 says: a choice is shown, and the
+// game waits until one of its answers is taken.
+global.__choice.onNext = function(flow, result)
+{
+	var c = global.__choice;
+	try
+	{
+		c.pending = void;
+		if (result != 2)
+		{
+			return;
+		}
+		var node = flow.flow[flow.current];
+		if (typeof(node) !== "Object" || node === null || node.type != "SELECTER")
+		{
+			return;
+		}
+		var note = c.mark;
+		var answers = node.alternative;
+		for (var i = 0, n = answers.count; i < n; i++)
+		{
+			note += " / " if i > 0;
+			note += answers[i].text;
+		}
+		c.pending = %[key: flow.flowfile + ":" + flow.current, note: note];
+		// The choice as the game showed it before the patch (links in the text) stands at once;
+		// the choice of buttons fades in, and is saved when it stands (onShown), for its picture.
+		var buttons = typeof(global.alternative_object) === "Object" && global.alternative_object !== null
+			&& typeof(global.alternative_object.__choice_onEndShow) !== "undefined";
+		if (!buttons || global.kag.sflags.oldChoiceMenu)
+		{
+			global.__choice.onShown();
+		}
+	}
+	catch (e)
+	{
+		c.problem = "onNext: " + e.message;
+	}
+};
+
+// The choice stands on the screen.
+global.__choice.onShown = function()
+{
+	var c = global.__choice;
+	var pending = c.pending;
+	c.pending = void;
+	if (typeof(pending) === "Object" && pending !== null)
+	{
+		global.__choice.write(pending.key, pending.note);
+	}
+};
+
+// Ties this script to the game: to the step of the flow chart, and to the end of the fade the
+// choice's buttons come in with. The game keeps both objects for as long as it runs.
+global.__choice.start = function()
+{
+	var c = global.__choice;
+	try
+	{
+		if (c.tied)
+		{
+			return 1;
+		}
+		var flow = global.flow_tracker_object;
+		var buttons = global.alternative_object;
+		if (typeof(flow) !== "Object" || flow === null || !isvalid(flow) || typeof(flow.next) !== "Object"
+			|| typeof(buttons) !== "Object" || buttons === null || !isvalid(buttons) || typeof(buttons.onEndShow) !== "Object")
+		{
+			return 0;
+		}
+		if (typeof(buttons.__choice_onEndShow) === "undefined")
+		{
+			buttons.__choice_onEndShow = buttons.onEndShow;
+			buttons.onEndShow = function()
+			{
+				var result = this.__choice_onEndShow(...);
+				global.__choice.onShown();
+				return result;
+			} incontextof buttons;
+		}
+		if (typeof(flow.__choice_next) === "undefined")
+		{
+			flow.__choice_next = flow.next;
+			flow.next = function()
+			{
+				var result = this.__choice_next(...);
+				global.__choice.onNext(this, result);
+				return result;
+			} incontextof flow;
+		}
+		c.tied = true;
+		return 1;
+	}
+	catch (e)
+	{
+		c.problem = "start: " + e.message;
+		return 0;
+	}
+};
+
+// Where it stands: {"tied", "saves", "last", "took", "pending", "own", "problem"}; "own" lists
+// the saves that are this script's, oldest first, as "<file number>=<choice>".
+global.__choice.state = function()
+{
+	try
+	{
+		var c = global.__choice;
+		var q = function(s)
+		{
+			s = "" + s;
+			var out = "\"";
+			for (var i = 0, n = s.length; i < n; i++)
+			{
+				var ch = s.charAt(i);
+				out += (ch == "\\" || ch == "\"") ? "\\" + ch : (#ch < 0x20 ? " " : ch);
+			}
+			return out + "\"";
+		};
+		var own = global.__choice.own();
+		var names = "";
+		for (var i = 0, n = own.count; i < n; i++)
+		{
+			names += "," if i > 0;
+			names += q(own[i].no + "=" + own[i].key);
+		}
+		return "{\"tied\":%s,\"saves\":%d,\"last\":%d,\"took\":%d,\"pending\":%s,\"own\":[%s],\"problem\":%s}".sprintf(
+			c.tied ? "true" : "false", c.saves, c.last, c.took, c.pending === void ? "false" : "true", names, q(c.problem));
+	}
+	catch (e)
+	{
+		return "{\"problem\":\"state\"}";
+	}
+};

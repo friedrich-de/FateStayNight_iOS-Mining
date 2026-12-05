@@ -49,8 +49,14 @@ targets:
         buildPhase: resources
       - path: ../hook/fate_mining.tjs
         buildPhase: resources
+      # The game's sliders for a finger.
+      - path: ../hook/fate_touch.tjs
+        buildPhase: resources
       # Auto save and continue.
       - path: ../hook/fate_autosave.tjs
+        buildPhase: resources
+      # A save at every choice.
+      - path: ../hook/fate_choices.tjs
         buildPhase: resources
     dependencies:
       # The engine: KiriKit, built by engine/build.sh.

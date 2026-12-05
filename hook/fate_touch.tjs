@@ -1,0 +1,168 @@
+// The game's sliders under a finger (ASCII only).
+//
+// The game's settings have sliders made for a mouse: a knob of 11 by 20 pixels that is pressed
+// and pulled along its bar. A finger does not land on such a knob, and a tap on the bar beside
+// it does nothing in the game. So the app asks this script, where a finger comes down, whether
+// it is on a slider or its bar. When it is, the app presses the mouse on the middle of the knob
+// and moves it to the finger, and on with the finger until that is lifted: a tap on the bar
+// puts the knob there, and a finger that is pulled takes the knob along.
+//
+// The knob of a scroll bar (the lines read before, the lists) is pulled the same way, when the
+// finger comes down on the knob itself.
+//
+// The app runs this script once the game's window object exists, and calls:
+//   global.__touch.knob(x, y, pw, ph)
+//       (x, y) in the pixels of a picture of pw by ph, as global.__mine.tap takes them. Answers
+//       {"knob":0}, or {"knob":1,"x":X,"y":Y,"vertical":0|1}: where to press the mouse, in the
+//       same pixels, and which way the knob goes.
+//
+// Nothing of the game is changed, and every function is written so that it never throws into
+// the game.
+
+if (typeof(global.__touch) !== "Object" || global.__touch === null)
+{
+	global.__touch = %[];
+}
+global.__touch.version = 1;
+global.__touch.reach = 12;    // a finger this far from a slider's bar still means the bar (pixels of an 800x600 picture)
+global.__touch.problem = "";  // the last thing that went wrong in here
+
+// The knobs that show: every SliderLayer and ScrollSliderLayer under a layer that is to be seen.
+global.__touch.collect = function(layer, found, depth)
+{
+	if (typeof(layer) !== "Object" || layer === null || !isvalid(layer) || !layer.visible || layer.opacity == 0 || depth > 16)
+	{
+		return;
+	}
+	if (layer instanceof "SliderLayer" || layer instanceof "ScrollSliderLayer")
+	{
+		found.add(layer);
+		return;
+	}
+	var children = layer.children;
+	for (var i = 0, n = children.count; i < n; i++)
+	{
+		global.__touch.collect(children[i], found, depth + 1);
+	}
+};
+
+// Where a layer's own pixels begin in the game's picture: [x, y].
+global.__touch.origin = function(layer, primary)
+{
+	var x = 0, y = 0;
+	var p = layer;
+	var n = 0;
+	while (typeof(p) === "Object" && p !== null && isvalid(p) && p !== primary && n++ < 32)
+	{
+		x += p.left;
+		y += p.top;
+		p = p.parent;
+	}
+	return [x, y];
+};
+
+// Whether a layer is one of those a knob lies on (its parent, that one's parent ...).
+global.__touch.below = function(layer, knob)
+{
+	var p = knob.parent;
+	var n = 0;
+	while (typeof(p) === "Object" && p !== null && isvalid(p) && n++ < 32)
+	{
+		if (p === layer)
+		{
+			return true;
+		}
+		p = p.parent;
+	}
+	return false;
+};
+
+global.__touch.knob = function(x, y, pw, ph)
+{
+	var none = "{\"knob\":0}";
+	try
+	{
+		if (typeof(global.kag) !== "Object" || global.kag === null || !isvalid(global.kag))
+		{
+			return none;
+		}
+		var primary = global.kag.primaryLayer;
+		// From the picture's pixels to the game's own: the patch's high-resolution mode shows a
+		// larger picture and keeps the game's coordinates.
+		var fx = 1.0, fy = 1.0;
+		if (pw !== void && ph !== void && pw > 0 && ph > 0)
+		{
+			fx = primary.width / pw;
+			fy = primary.height / ph;
+		}
+		var gx = int(x * fx), gy = int(y * fy);
+		var found = [];
+		global.__touch.collect(primary, found, 0);
+		if (found.count == 0)
+		{
+			return none;
+		}
+		// What the mouse would meet where the finger is.
+		var under = primary.getLayerAt(gx, gy);
+		if (typeof(under) !== "Object" || under === null)
+		{
+			return none;
+		}
+		var reach = global.__touch.reach;
+		var have = false, best = reach + 1, px = 0, py = 0, vertical = 0;
+		for (var i = 0, n = found.count; i < n; i++)
+		{
+			var s = found[i];
+			if (!(s instanceof "SliderLayer"))
+			{
+				// A scroll bar's knob: only the knob itself, pressed where the finger is.
+				if (under === s)
+				{
+					have = true;
+					best = -1;
+					px = gx;
+					py = gy;
+					vertical = s.parent.vertical ? 1 : 0;
+				}
+				continue;
+			}
+			// A slider: the finger is on the knob, or on the plain ground the knob lies on. On
+			// another button beside the bar it is that button's.
+			if (under !== s && !global.__touch.below(under, s))
+			{
+				continue;
+			}
+			var o = global.__touch.origin(s.parent, primary);
+			var left = o[0] + s.basex, right = left + s.area + s.width;
+			var top = o[1] + s.top, bottom = top + s.height;
+			var dx = gx < left ? left - gx : (gx >= right ? gx - right + 1 : 0);
+			var dy = gy < top ? top - gy : (gy >= bottom ? gy - bottom + 1 : 0);
+			var d = dx > dy ? dx : dy;
+			if (d >= best)
+			{
+				continue;
+			}
+			// The mouse is pressed on the middle of the knob, and has to meet the knob there.
+			var mx = o[0] + s.left + (s.width \ 2), my = o[1] + s.top + (s.height \ 2);
+			if (primary.getLayerAt(mx, my) !== s)
+			{
+				continue;
+			}
+			have = true;
+			best = d;
+			px = mx;
+			py = my;
+			vertical = 0;
+		}
+		if (!have)
+		{
+			return none;
+		}
+		return "{\"knob\":1,\"x\":%d,\"y\":%d,\"vertical\":%d}".sprintf(int((px + 0.5) / fx), int((py + 0.5) / fy), vertical);
+	}
+	catch (e)
+	{
+		global.__touch.problem = "knob: " + e.message;
+		return none;
+	}
+};

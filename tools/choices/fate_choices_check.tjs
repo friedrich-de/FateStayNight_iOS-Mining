@@ -1,0 +1,127 @@
+// Test driver inside the game (ASCII only) for the save at every choice (hook/fate_choices.tjs),
+// on an engine that is driven by frames alone, as KiriKit's Mac harness is.
+//
+// Set before this script runs: global.__choiceCheckOpen = "<scene>" (a scene that ends in a
+// choice) and global.__choiceCheckWant = N. The script waits for the title, opens the scene with
+// the function the patch has for it and keeps the game's fast-forward on. At every choice it
+// waits until the choice stands, notes what the save script says, and takes the first answer;
+// at the Nth choice it takes none, loads the save of the first choice instead, and goes on
+// until a choice stands again, which has to be the first one. One line a step in the log:
+//
+//     CHOICE-CHECK <step> | <the choice the game shows> | <global.__choice.state()>
+//
+// and "CHOICE-CHECK end ..." when it is through (the game is then closed when
+// global.__choiceCheckQuit is set).
+
+(function()
+{
+	var s = global.__choiceCheck = %[
+		scene: global.__choiceCheckOpen, want: +global.__choiceCheckWant, quit: typeof(global.__choiceCheckQuit) != "undefined",
+		open: true, at: 0, turns: 0, last: "", same: 0, seen: 0, loaded: false, done: false, first: ""
+	];
+
+	s.choosing = function()
+	{
+		return typeof(global.alternative_object) == "Object" && global.alternative_object.buttons !== void
+			&& global.alternative_object.enabled;
+	};
+
+	s.asking = function()
+	{
+		return typeof(global.yesnolayer) == "Object" && isvalid(global.yesnolayer) && global.yesnolayer.enabled;
+	};
+
+	// The choice the game's flow chart stands at.
+	s.where = function()
+	{
+		var flow = global.flow_tracker_object;
+		return flow.flowfile + ":" + flow.current;
+	};
+
+	s.say = function(step)
+	{
+		global.Debug.message("CHOICE-CHECK " + step + " | " + global.__choiceCheck.where() + " | " + global.__choice.state());
+	};
+
+	s.handler = function(tick)
+	{
+		var s = global.__choiceCheck;
+		if (s.done) return;
+		var kag = global.kag;
+		var storage = kag.conductor.curStorage;
+		if (!s.open && kag.clickWaiting && kag.skipMode != 4 && !s.choosing() && !s.asking()) kag.skipToStop2();
+		if (tick - s.at < 300) return;
+		s.at = tick;
+		s.turns++;
+		if (s.open)
+		{
+			if (storage.indexOf("\x30bf\x30a4\x30c8\x30eb") == 0 && s.turns >= 3)
+			{
+				s.open = false;
+				s.turns = 0;
+				global.open_scenario_using_scenario_tracker(kag, s.scene, void, void);
+			}
+			else if (s.turns > 200)
+			{
+				s.done = true;
+				s.say("end: no title");
+			}
+			return;
+		}
+		if (s.turns > 1500)
+		{
+			s.done = true;
+			s.say("end: out of time");
+			global.System.exit(0) if s.quit;
+			return;
+		}
+		var key = storage + ":" + kag.conductor.curLine;
+		if (key != s.last)
+		{
+			s.last = key;
+			s.same = 0;
+		}
+		else if (++s.same >= 3)
+		{
+			s.same = 0;
+			if (s.choosing())
+			{
+				s.seen++;
+				if (s.loaded)
+				{
+					s.done = true;
+					s.say("end: after the load " + (s.where() == s.first ? "the first choice stands again" : "ANOTHER choice stands"));
+					global.System.exit(0) if s.quit;
+					return;
+				}
+				s.say("choice " + s.seen);
+				s.first = s.where() if s.seen == 1;
+				if (s.seen >= s.want)
+				{
+					// The save of the first choice: the oldest of the script's.
+					var own = global.__choice.own();
+					if (own.count == 0)
+					{
+						s.done = true;
+						s.say("end: NO SAVE to load");
+						global.System.exit(0) if s.quit;
+						return;
+					}
+					s.loaded = true;
+					global.Debug.message("CHOICE-CHECK load | file " + own[0].no + " | note " + kag.scflags.bookMarkComments[+own[0].no]
+						+ " | name " + kag.bookMarkNames[+own[0].no]);
+					kag.loadBookMark(+own[0].no);
+				}
+				else
+					global.alternative_object.onButtonDown(global.alternative_object.buttons[0]);
+			}
+			else if (s.asking())
+				global.yesnolayer.onButtonDown(global.yesnolayer.yesbtn[0]);
+			else
+				kag.onPrimaryClick();
+		}
+		if (kag.skipMode == 0 && !s.choosing() && !s.asking()) kag.skipToStop2();
+	};
+
+	global.System.addContinuousHandler(s.handler);
+})();

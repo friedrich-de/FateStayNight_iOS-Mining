@@ -27,9 +27,10 @@ struct OreEngine {
 	std::string error;
 	bool started = false, quit = false, paused = false, hold = false;
 
-	// The two scripts run beside the game's own (hook/): their names in the work folder, and
-	// whether they ran.
-	std::string compat_name, hook_name;
+	// The scripts run beside the game's own (hook/): their names in the work folder, and
+	// whether they ran. What the patch's scripts miss on this engine, the mining hook, and the
+	// one that knows the game's sliders for a finger.
+	std::string compat_name, hook_name, touch_name;
 	bool hooked = false;
 	int hook_tries = 0;
 
@@ -40,6 +41,13 @@ struct OreEngine {
 	int auto_lines = 0;
 	bool auto_on = false, resume = false, resuming = false;
 	int resume_tries = 0;
+
+	// The save at every choice (hook/fate_choices.tjs): the script's name in the work folder,
+	// and whether it is still to tie itself to the game's objects, which the game makes while
+	// it starts.
+	std::string choices_name;
+	bool choices_waiting = false;
+	int choices_tries = 0;
 
 	// Whether the game runs with the patch's high-resolution pictures (patch_hd.xp3 was given).
 	bool hd = false;
@@ -174,7 +182,9 @@ bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
 		};
 		script(config.compat_path, e.compat_name);
 		script(config.hook_path, e.hook_name);
+		script(config.touch_path, e.touch_name);
 		script(config.autosave_path, e.auto_name);
+		script(config.choices_path, e.choices_name);
 		if (config.font_path && *config.font_path) {
 			NSString *font = [NSString stringWithUTF8String:config.font_path];
 			if (font) [fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:@"default.ttf"] withDestinationPath:font error:nil];
@@ -195,7 +205,9 @@ bool evaluate(const std::string &script, std::string &out) {
 // text; until then every frame asks. First what the patch's scripts miss on this engine
 // (without it the game stops in the prologue), then the mining hook.
 void install_hook(OreEngine &e) {
-	if (e.hooked || (e.hook_name.empty() && e.compat_name.empty()) || e.hook_tries > 1800) return;
+	if (e.hooked || (e.hook_name.empty() && e.compat_name.empty() && e.touch_name.empty() && e.choices_name.empty())
+	    || e.hook_tries > 1800)
+		return;
 	++e.hook_tries;
 	std::string out;
 	if (!evaluate("typeof(global.kag)", out) || out != "Object") return;
@@ -212,6 +224,15 @@ void install_hook(OreEngine &e) {
 		if (ran && evaluate("global.__mine.version", version)) log_info("mining hook: version %s, at frame %d", version.c_str(), e.hook_tries);
 		else log_info("mining hook: not running (%s)", out.c_str());
 	}
+	if (!e.touch_name.empty()) {
+		bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.touch_name + "\")", out);
+		std::string version;
+		if (ran && evaluate("global.__touch.version", version)) log_info("sliders for a finger: version %s", version.c_str());
+		else {
+			log_info("sliders for a finger: not running (%s)", out.c_str());
+			e.touch_name.clear();
+		}
+	}
 	if (!e.auto_name.empty() && e.auto_lines > 0) {
 		bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.auto_name + "\")", out);
 		std::string started;
@@ -223,6 +244,27 @@ void install_hook(OreEngine &e) {
 		} else {
 			log_info("auto save: not running (%s)", ran ? started.c_str() : out.c_str());
 		}
+	}
+	if (!e.choices_name.empty()) {
+		bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.choices_name + "\")", out);
+		std::string version;
+		if (ran && evaluate("global.__choice.version", version)) e.choices_waiting = true;
+		else log_info("save at every choice: not running (%s)", out.c_str());
+	}
+}
+
+// The save at every choice ties itself to the game's flow chart and its choices; asked every
+// frame until both are there (they are within the first frames), a minute of frames at most.
+void choices_step(OreEngine &e) {
+	std::string out;
+	if (evaluate("global.__choice.start()", out) && out == "1") {
+		e.choices_waiting = false;
+		log_info("save at every choice: on, %d frames after the scripts ran", e.choices_tries);
+	} else if (++e.choices_tries >= 3600) {
+		e.choices_waiting = false;
+		std::string problem;
+		evaluate("global.__choice.problem", problem);
+		log_info("save at every choice: the game's choices were not found (%s)", problem.c_str());
 	}
 }
 
@@ -414,6 +456,7 @@ int ore_frame(OreEngine *e, int64_t) {
 		return 1;
 	}
 	install_hook(*e);
+	if (e->choices_waiting) choices_step(*e);
 	if (e->resuming) resume_step(*e);
 	take_picture(*e);
 	return 0;
@@ -451,6 +494,20 @@ void ore_mouse_button(OreEngine *e, int button, int down) {
 	place(*e, px, py);
 	shiorikrkr_pointer(down ? SHIORIKRKR_POINTER_DOWN : SHIORIKRKR_POINTER_UP, px, py,
 	                   button == 1 ? SHIORIKRKR_BUTTON_RIGHT : button == 2 ? SHIORIKRKR_BUTTON_MIDDLE : SHIORIKRKR_BUTTON_LEFT);
+}
+
+int ore_touch_knob(OreEngine *e, int x, int y, int *press_x, int *press_y, int *vertical) {
+	if (!takes_input(e) || !e->hooked || e->touch_name.empty() || e->width <= 0 || e->height <= 0) return 0;
+	std::string out;
+	if (!evaluate("global.__touch.knob(" + std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(e->width) + ","
+	              + std::to_string(e->height) + ")", out))
+		return 0;
+	ore::json::Value knob;
+	if (!ore::json::parse(out, knob) || !knob.is_object() || int(knob.number("knob")) != 1) return 0;
+	if (press_x) *press_x = int(knob.number("x"));
+	if (press_y) *press_y = int(knob.number("y"));
+	if (vertical) *vertical = int(knob.number("vertical")) != 0;
+	return 1;
 }
 
 void ore_mouse_wheel(OreEngine *e, int delta) {

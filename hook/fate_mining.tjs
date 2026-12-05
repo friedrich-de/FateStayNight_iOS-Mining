@@ -343,10 +343,26 @@ global.__mine.reading = function()
 	{
 		return false;
 	}
+	// The game's menu and its screens (save, load, settings) lie over the text: while one of
+	// them shows, the game takes the left click from the story, and the text is only made
+	// clear as glass, which leaves it "visible".
+	if (typeof(kag.leftClickHook) === "Object" && kag.leftClickHook !== null && kag.leftClickHook.count > 0)
+	{
+		return false;
+	}
 	var layer = global.__mine.current();
 	if (layer === void || !layer.nodeVisible)
 	{
 		return false;
+	}
+	var p = layer, primary = kag.primaryLayer;
+	for (var n = 0; typeof(p) === "Object" && p !== null && isvalid(p) && p !== primary && n < 32; n++)
+	{
+		if (p.opacity == 0)
+		{
+			return false;
+		}
+		p = p.parent;
 	}
 	return true;
 };

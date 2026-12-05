@@ -11,7 +11,8 @@
 // patch_hd.xp3), the window has all of those, and one thing is missing the other way round:
 // see the films below.
 //
-// Nothing that is there already is touched.
+// Nothing that is there already is touched, but for one thing, which is this engine's too:
+// the furigana (global.__ruby, at the end).
 
 (function()
 {
@@ -67,5 +68,106 @@
 			}
 		}
 		global.__compat = given.join(" ");
+	}
+})();
+
+// Furigana with room under them.
+//
+// The game draws a word's reading into the line of the word itself: the reading's row lies two
+// pixels deep in the word's (one pixel in the smaller fonts of the interludes and the nights).
+// With the font this engine draws the text in, the outline of the reading then touches the
+// outline of the word. So every message layer draws its furigana global.__ruby.lift pixels
+// higher (pixels of the game's 800x600 picture; with the high-resolution pictures they are
+// larger by the same factor as the text). 2 leaves two pixels between the outlines and one to
+// the line above: the lines are 13 pixels apart, and a reading is 12 high.
+//
+// The game makes its message layers anew now and then (kag.allocateMessageLayers), so that is
+// where the new ones are tied.
+
+if (typeof(global.__ruby) !== "Object" || global.__ruby === null)
+{
+	global.__ruby = %[];
+}
+global.__ruby.lift = 2;      // how much higher the furigana are drawn
+global.__ruby.layers = 0;    // message layers tied since the start
+global.__ruby.problem = "";  // the last thing that went wrong in here
+
+// One message layer: its furigana go through here.
+global.__ruby.tie = function(layer)
+{
+	if (typeof(layer) !== "Object" || layer === null || !isvalid(layer)
+		|| typeof(layer.drawRuby) !== "Object" || typeof(layer.__ruby_drawRuby) !== "undefined")
+	{
+		return;
+	}
+	layer.__ruby_drawRuby = layer.drawRuby;
+	layer.drawRuby = function(dx, dy, cw, text)
+	{
+		// (dx, dy) is where the word begins in its line; the reading goes above it, or to its
+		// right where the text runs downwards.
+		var lift = +global.__ruby.lift;
+		if (this.vertical)
+		{
+			dx += lift;
+		}
+		else
+		{
+			dy -= lift;
+		}
+		return this.__ruby_drawRuby(dx, dy, cw, text);
+	} incontextof layer;
+	global.__ruby.layers++;
+};
+
+// Every message layer the game has now.
+global.__ruby.tieAll = function()
+{
+	try
+	{
+		var kag = global.kag;
+		var pages = [kag.fore.messages, kag.back.messages];
+		for (var p = 0; p < pages.count; p++)
+		{
+			var list = pages[p];
+			if (typeof(list) !== "Object" || list === null)
+			{
+				continue;
+			}
+			for (var i = 0; i < list.count; i++)
+			{
+				global.__ruby.tie(list[i]);
+			}
+		}
+	}
+	catch (e)
+	{
+		global.__ruby.problem = "tieAll: " + e.message;
+	}
+};
+
+(function()
+{
+	try
+	{
+		var kag = global.kag;
+		if (typeof(kag) !== "Object" || kag === null || !isvalid(kag))
+		{
+			return;
+		}
+		global.__ruby.tieAll();
+		if (typeof(kag.allocateMessageLayers) === "Object" && typeof(kag.__ruby_allocateMessageLayers) === "undefined")
+		{
+			kag.__ruby_allocateMessageLayers = kag.allocateMessageLayers;
+			kag.allocateMessageLayers = function()
+			{
+				var result = this.__ruby_allocateMessageLayers(...);
+				global.__ruby.tieAll();
+				return result;
+			} incontextof kag;
+		}
+	}
+	catch (e)
+	{
+		global.__ruby.problem = "start: " + e.message;
 	}
 })();

@@ -11,6 +11,8 @@ import UIKit
 ///     hold, one finger    the same right click, once the finger has rested half a second
 ///     swipe down / up     mouse wheel (the backlog)
 ///     hold, two fingers   Ctrl while both are held (skip): never by accident
+///     on a slider         a finger on a slider of the game's settings, or on its bar, is
+///                         the mouse pressed on the knob: the knob goes where the finger is
 ///   mouse or trackpad     move, left / right click and scroll as on a PC
 ///   keyboard              Return, Space, Escape, arrows, Ctrl ...
 ///   game controller       A = left click, B = right click, right trigger = skip,
@@ -30,6 +32,16 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
     private var holdingCtrl = false
     /// The fingers on the screen, as the gestures are handed them.
     private let fingers = NSHashTable<UITouch>.weakObjects()
+    /// The finger that came down on one of the game's sliders (hook/fate_touch.tjs). It is
+    /// the mouse, pressed on the slider's knob, until it is lifted; no gesture hears of it,
+    /// and no other finger does anything meanwhile.
+    private weak var knobTouch: UITouch?
+    /// Where the mouse was pressed for it, and which way the knob goes.
+    private var knobPress: (Int32, Int32) = (0, 0)
+    private var knobVertical = false
+    /// What the game said of a finger when it came down: asked once, though every gesture
+    /// asks. The system uses its touch objects again, so the time it came down belongs to it.
+    private var knobAnswers: [ObjectIdentifier: (at: TimeInterval, knob: Bool)] = [:]
     private var observers: [NSObjectProtocol] = []
     private var popup: MiningPopup?
     private var laidOut = CGSize.zero
@@ -170,8 +182,43 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ r: UIGestureRecognizer) -> Bool { !popupOpen }
 
     func gestureRecognizer(_ r: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if touch.type == .direct || touch.type == .pencil { fingers.add(touch) }
+        guard touch.type == .direct || touch.type == .pencil else { return !popupOpen }
+        // A finger on a slider is the mouse (the touches methods below), not a gesture.
+        if !popupOpen, knobTouch != nil || onKnob(touch) { return false }
+        fingers.add(touch)
         return !popupOpen
+    }
+
+    /// Whether a finger came down on one of the game's sliders, or on a slider's bar. Only
+    /// a finger that is alone on the screen is asked about.
+    private func onKnob(_ touch: UITouch) -> Bool {
+        guard touch.type == .direct || touch.type == .pencil else { return false }
+        let id = ObjectIdentifier(touch)
+        if let known = knobAnswers[id], known.at == touch.timestamp { return known.knob }
+        var knob = false
+        if touch.phase == .began, knobTouch == nil, pointerButton == nil, fingersDown == 0, !holdingCtrl, !popupOpen,
+           let engine {
+            let p = gamePoint(touch.location(in: view))
+            var x: Int32 = 0, y: Int32 = 0, vertical: Int32 = 0
+            if ore_touch_knob(engine, p.0, p.1, &x, &y, &vertical) == 1 {
+                knob = true
+                knobPress = (x, y)
+                knobVertical = vertical != 0
+            }
+        }
+        if knobAnswers.count > 32 { knobAnswers.removeAll() }
+        knobAnswers[id] = (touch.timestamp, knob)
+        return knob
+    }
+
+    /// The mouse follows the finger along the slider's bar, and stays on the bar.
+    private func moveKnob(_ engine: OpaquePointer, to touch: UITouch) {
+        let p = gamePoint(touch.location(in: view))
+        if knobVertical {
+            ore_mouse_move(engine, knobPress.0, p.1)
+        } else {
+            ore_mouse_move(engine, p.0, knobPress.1)
+        }
     }
 
     /// How many fingers rest on the screen now.
@@ -289,7 +336,7 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
         ore_mouse_move(engine, x, y)
     }
 
-    // MARK: - mouse and trackpad: real presses
+    // MARK: - mouse and trackpad: real presses, and a finger on a slider
 
     private var pointerButton: Int32?
 
@@ -298,7 +345,15 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = pointerTouch(touches), pointerButton == nil, !popupOpen, let engine else {
+        if knobTouch == nil, let engine, let finger = touches.first(where: { onKnob($0) }) {
+            // The mouse goes down on the knob and over to the finger, and the knob comes along.
+            knobTouch = finger
+            ore_mouse_move(engine, knobPress.0, knobPress.1)
+            ore_mouse_button(engine, 0, 1)
+            moveKnob(engine, to: finger)
+            return
+        }
+        guard let t = pointerTouch(touches), pointerButton == nil, knobTouch == nil, !popupOpen, let engine else {
             return super.touchesBegan(touches, with: event)
         }
         let button: Int32 = event?.buttonMask.contains(.secondary) == true ? 1 : 0
@@ -311,6 +366,10 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let finger = knobTouch, touches.contains(finger) {
+            if let engine { moveKnob(engine, to: finger) }
+            return
+        }
         guard let t = pointerTouch(touches), pointerButton != nil, let engine else {
             return super.touchesMoved(touches, with: event)
         }
@@ -319,6 +378,14 @@ final class GameViewController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let finger = knobTouch, touches.contains(finger) {
+            knobTouch = nil
+            if let engine {
+                moveKnob(engine, to: finger)
+                ore_mouse_button(engine, 0, 0)
+            }
+            return
+        }
         guard let t = pointerTouch(touches), let button = pointerButton, let engine else {
             return super.touchesEnded(touches, with: event)
         }

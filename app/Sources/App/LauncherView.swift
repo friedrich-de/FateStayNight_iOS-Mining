@@ -8,6 +8,7 @@ struct LauncherView: View {
     @State private var showingImporter = false
     @State private var showingMining = false
     @AppStorage(GamePaths.keepsPlaceKey) private var keepsPlace = true
+    @AppStorage(GamePaths.savesChoicesKey) private var savesChoices = true
     @State private var hdPictures = GamePaths.wantsHD
     @StateObject private var mining = MiningSettingsModel()
 
@@ -101,6 +102,10 @@ struct LauncherView: View {
                     Text("Your place was last saved \(saved.formatted(date: .abbreviated, time: .shortened)).")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                Divider()
+                Toggle("Save at every choice", isOn: $savesChoices)
+                Text("Whenever the story asks you to choose, the game writes a save of its own, so you can go back to any choice: Load in the game's menu, pages 6 to 15. Only empty places are taken; when those pages are full, the oldest of these saves makes room, so the last 200 choices are kept (the story has 111). Your own saves are never written over. A save you lock in the game stays for good.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

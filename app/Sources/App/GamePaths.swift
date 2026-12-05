@@ -40,6 +40,11 @@ enum GamePaths {
         (try? fileManager.attributesOfItem(atPath: autosave.path))?[.modificationDate] as? Date
     }
 
+    /// A save at every choice (docs/AUTOSAVE.md): the player's switch, on unless
+    /// turned off. The saves are the game's own, on its Save and Load screens.
+    static let savesChoicesKey = "choiceSaves"
+    static var savesChoices: Bool { UserDefaults.standard.object(forKey: savesChoicesKey) as? Bool ?? true }
+
     /// The folder the engine is given: links to the archives, the saves and the
     /// hook. Made anew at every start of the game.
     static var work: URL {
