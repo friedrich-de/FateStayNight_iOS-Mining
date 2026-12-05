@@ -23,7 +23,7 @@
 		scene: global.System.getArgument("-flowchartopenbyscenario"),
 		quit: global.System.getArgument("-sweepquit") == "yes",
 		patience: global.System.getArgument("-sweepstalls") !== void ? +global.System.getArgument("-sweepstalls") : 120,
-		seen: false, scenes: [], at: 0, turns: 0, last: "", same: 0, stalls: 0, choices: 0, done: "", open: false
+		seen: false, scenes: [], cur: "", at: 0, turns: 0, last: "", same: 0, stalls: 0, choices: 0, done: "", open: false
 	];
 	if (typeof(global.__sweepOpen) == "String")
 	{
@@ -69,13 +69,23 @@
 		var s = global.__sweep;
 		if (s.done != "") return;
 		var kag = global.kag;
-		// Every frame: where the text waits for a click, fast-forward goes on at once.
-		if (!s.open && kag.clickWaiting && kag.skipMode != 4 && !s.choosing() && !s.asking()) kag.skipToStop2();
+		var storage = kag.conductor.curStorage;
+		if (!s.open)
+		{
+			// Every frame: where the text waits for a click, fast-forward goes on at once.
+			if (kag.clickWaiting && kag.skipMode != 4 && !s.choosing() && !s.asking()) kag.skipToStop2();
+			// Every frame: the scene the game is in (fast-forward passes a short one in a few frames).
+			if (storage != s.cur)
+			{
+				s.cur = storage;
+				if (s.isScene(storage) && (s.scenes.count == 0 || s.scenes[s.scenes.count - 1] != storage)) s.scenes.add(storage);
+				if (storage == s.scene) s.seen = true;
+			}
+		}
 		// Every 0.3 s: where the game stands.
 		if (tick - s.at < 300) return;
 		s.at = tick;
 		s.turns++;
-		var storage = kag.conductor.curStorage;
 		var key = storage + ":" + kag.conductor.curLine;
 		if (s.open)
 		{
@@ -90,11 +100,7 @@
 				s.finish("no title");
 			return;
 		}
-		if (s.isScene(storage) && (s.scenes.count == 0 || s.scenes[s.scenes.count - 1] != storage))
-			s.scenes.add(storage);
-		if (storage == s.scene)
-			s.seen = true;
-		else if (s.isScene(storage))
+		if (storage != s.scene && s.isScene(storage))
 		{
 			if (s.seen) { s.finish("next " + storage); return; }
 			// The game began somewhere else in the scene's block and has not come to it.
