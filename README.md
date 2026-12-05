@@ -80,6 +80,13 @@ To update, install over the app with the same Apple ID; that keeps the game file
 
 Once the launcher says "Game files found", the game can be started.
 
+## Auto save and continue
+
+The launcher has a switch "Auto save and continue", on unless you turn it off. With it on, the app saves without a
+sound every five lines and when you leave the app, into a slot of its own that the game's menus do not show, and the
+start button reads "Continue": the game starts at the page you were reading. The title menu is still reached through
+the game's menu. [docs/AUTOSAVE.md](docs/AUTOSAVE.md) has the details.
+
 ## Controls
 
 | Action | Touch | Mouse / keyboard |
