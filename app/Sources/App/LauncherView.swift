@@ -7,6 +7,7 @@ struct LauncherView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showingImporter = false
     @State private var showingMining = false
+    @AppStorage(GamePaths.keepsPlaceKey) private var keepsPlace = true
     @StateObject private var mining = MiningSettingsModel()
 
     var body: some View {
@@ -21,11 +22,12 @@ struct LauncherView: View {
                     Button {
                         model.start()
                     } label: {
-                        Text("Start game")
+                        Text(keepsPlace && GamePaths.hasAutosave ? "Continue" : "Start game")
                             .font(.title2.bold()).frame(maxWidth: .infinity).padding(.vertical, 8)
                     }
                     .buttonStyle(.borderedProminent)
                 }
+                keepPlaceCard
                 miningCard
                 importCard
                 if let error = model.errorMessage {
@@ -73,6 +75,18 @@ struct LauncherView: View {
                     Text("Bring in the folder of your own installed game, Fate/stay night [Réalta Nua] with the Ultimate Edition patch: the folder with data.xp3, patch.xp3, voice.xp3 and the other archives.")
                         .foregroundStyle(.secondary)
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Auto save and continue (docs/AUTOSAVE.md).
+    private var keepPlaceCard: some View {
+        GroupBox("Your place in the story") {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Auto save and continue", isOn: $keepsPlace)
+                Text("Saves without a sound every \(GamePaths.autosaveLines) lines and when you leave the app, into a slot of its own that the game's menus do not show. The next start goes on at the page you were reading. The title is still there: the game's menu leads to it.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

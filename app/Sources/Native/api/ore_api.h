@@ -24,6 +24,9 @@ typedef struct OreConfig {
 	const char *compat_path; /* what the patch's scripts miss on this engine (hook/fate_compat.tjs), or NULL */
 	const char *hook_path; /* the mining hook (hook/fate_mining.tjs), or NULL */
 	const char *font_path; /* a font for text the game draws without one of its own, or NULL */
+	const char *autosave_path; /* the auto save's script (hook/fate_autosave.tjs), or NULL */
+	int autosave_lines;    /* above 0: the game saves by itself every so many lines and when it is paused or closed */
+	int resume;            /* 1: the game goes on from that save, when there is one */
 } OreConfig;
 
 /* Starts the game. Returns NULL on failure with a UTF-8 message in err. One
@@ -56,7 +59,8 @@ typedef void (*OreDialogCallback)(void *ctx, const char *utf8_text, int kind);
 void ore_set_ui_callbacks(OreEngine *engine, void *ctx, OreDialogCallback dialog);
 void ore_answer_dialog(OreEngine *engine, int result);
 
-/* App lifecycle: a paused game runs no frames. */
+/* App lifecycle: a paused game runs no frames. With the auto save on, the game is saved
+   before it is paused and before it is destroyed. */
 void ore_set_paused(OreEngine *engine, int paused);
 
 /* Cards for the Anki app on the same device (docs/ANKI_APPS.md). AnkiMobile

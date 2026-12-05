@@ -17,6 +17,9 @@ final class EngineBridge {
         let work = GamePaths.work
         let compat = Bundle.main.url(forResource: "fate_compat", withExtension: "tjs")
         let hook = Bundle.main.url(forResource: "fate_mining", withExtension: "tjs")
+        let autosave = Bundle.main.url(forResource: "fate_autosave", withExtension: "tjs")
+        let keepsPlace = GamePaths.keepsPlace
+        let resume = keepsPlace && GamePaths.hasAutosave
         let font = EngineBridge.fallbackFont()
         var err = [CChar](repeating: 0, count: 1024)
         let created: OpaquePointer? = gameFolder.path.withCString { data in
@@ -25,9 +28,14 @@ final class EngineBridge {
                     EngineBridge.withOptional(compat?.path) { compatPath in
                         EngineBridge.withOptional(hook?.path) { hookPath in
                             EngineBridge.withOptional(font) { fontPath in
-                                var cfg = OreConfig(data_dir: data, save_dir: save, work_dir: workDir,
-                                                    compat_path: compatPath, hook_path: hookPath, font_path: fontPath)
-                                return ore_create(&cfg, &err, Int32(err.count))
+                                EngineBridge.withOptional(autosave?.path) { autosavePath in
+                                    var cfg = OreConfig(data_dir: data, save_dir: save, work_dir: workDir,
+                                                        compat_path: compatPath, hook_path: hookPath, font_path: fontPath,
+                                                        autosave_path: autosavePath,
+                                                        autosave_lines: keepsPlace ? GamePaths.autosaveLines : 0,
+                                                        resume: resume ? 1 : 0)
+                                    return ore_create(&cfg, &err, Int32(err.count))
+                                }
                             }
                         }
                     }

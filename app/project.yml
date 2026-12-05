@@ -49,6 +49,9 @@ targets:
         buildPhase: resources
       - path: ../hook/fate_mining.tjs
         buildPhase: resources
+      # Auto save and continue.
+      - path: ../hook/fate_autosave.tjs
+        buildPhase: resources
     dependencies:
       # The engine: KiriKit, built by engine/build.sh.
       - framework: ../engine/Vendor/ShioriKrkr.xcframework

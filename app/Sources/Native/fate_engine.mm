@@ -33,6 +33,13 @@ struct OreEngine {
 	bool hooked = false;
 	int hook_tries = 0;
 
+	// Auto save and continue (hook/fate_autosave.tjs): the script's name in the work folder,
+	// how many lines lie between two saves (0: off), and whether this start is still to go on
+	// from the save.
+	std::string auto_name;
+	int auto_lines = 0;
+	bool auto_on = false, resume = false, resuming = false;
+
 	// The picture of the last frame, as the app takes it.
 	const uint8_t *pixels = nullptr;
 	std::vector<uint8_t> converted;
@@ -159,6 +166,7 @@ bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
 		};
 		script(config.compat_path, e.compat_name);
 		script(config.hook_path, e.hook_name);
+		script(config.autosave_path, e.auto_name);
 		if (config.font_path && *config.font_path) {
 			NSString *font = [NSString stringWithUTF8String:config.font_path];
 			if (font) [fm createSymbolicLinkAtPath:[work stringByAppendingPathComponent:@"default.ttf"] withDestinationPath:font error:nil];
@@ -196,6 +204,40 @@ void install_hook(OreEngine &e) {
 		if (ran && evaluate("global.__mine.version", version)) log_info("mining hook: version %s, at frame %d", version.c_str(), e.hook_tries);
 		else log_info("mining hook: not running (%s)", out.c_str());
 	}
+	if (!e.auto_name.empty() && e.auto_lines > 0) {
+		bool ran = evaluate("Scripts.execStorage(System.exePath + \"" + e.auto_name + "\")", out);
+		std::string started;
+		if (ran && evaluate("global.__auto.start(" + std::to_string(e.auto_lines) + "," + (e.resume ? "1" : "0") + ")", started)
+		    && started == "1") {
+			e.auto_on = true;
+			e.resuming = e.resume;
+			log_info("auto save: every %d lines%s", e.auto_lines, e.resume ? ", going on from the save" : "");
+		} else {
+			log_info("auto save: not running (%s)", ran ? started.c_str() : out.c_str());
+		}
+	}
+}
+
+// Going on from the auto save: asked every frame until the game's start script is through and
+// the save is loaded, or there is none.
+void resume_step(OreEngine &e) {
+	std::string out;
+	if (evaluate("global.__auto.resume()", out) && out == "0") return;
+	e.resuming = false;
+	if (out == "1") {
+		log_info("auto save: the game goes on from the save");
+	} else {
+		std::string problem;
+		evaluate("global.__auto.problem", problem);
+		log_info("auto save: no save to go on from (%s) %s", out.c_str(), problem.c_str());
+	}
+}
+
+// The auto save, asked for: before the game is paused or closed.
+void save_place(OreEngine &e) {
+	if (!e.started || e.quit || !e.auto_on) return;
+	std::string out;
+	if (evaluate("global.__auto.save(1)", out)) log_info("auto save: %s", out == "1" ? "saved" : "not at a place to save");
 }
 
 void take_picture(OreEngine &e) {
@@ -306,6 +348,8 @@ OreEngine *ore_create(const OreConfig *config, char *err, int err_len) {
 		delete e;
 		return nullptr;
 	}
+	e->auto_lines = config->autosave_lines > 0 ? config->autosave_lines : 0;
+	e->resume = e->auto_lines > 0 && config->resume != 0;
 	// The patch's scripts take their phone path when the system names itself as one: saves in
 	// the game's own folder, no questions about folders, the plugins a phone runtime has.
 	const char *arguments[] = {"-osname=iPhone OS"};
@@ -337,6 +381,7 @@ OreEngine *ore_create(const OreConfig *config, char *err, int err_len) {
 
 void ore_destroy(OreEngine *e) {
 	if (!e) return;
+	save_place(*e);
 	if (e->started) shiorikrkr_stop();
 	if (running == e) running = nullptr;
 	delete e;
@@ -352,6 +397,7 @@ int ore_frame(OreEngine *e, int64_t) {
 		return 1;
 	}
 	install_hook(*e);
+	if (e->resuming) resume_step(*e);
 	take_picture(*e);
 	return 0;
 }
@@ -415,7 +461,9 @@ void ore_answer_dialog(OreEngine *e, int result) {
 }
 
 void ore_set_paused(OreEngine *e, int paused) {
-	if (e) e->paused = paused != 0;
+	if (!e) return;
+	if (paused && !e->paused) save_place(*e);
+	e->paused = paused != 0;
 }
 
 void ore_app_opened_with(const char *link) {

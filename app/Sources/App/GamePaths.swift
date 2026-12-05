@@ -26,6 +26,15 @@ enum GamePaths {
         return url
     }
 
+    /// Auto save and continue (docs/AUTOSAVE.md): the player's switch, on unless
+    /// turned off, how many lines lie between two saves, and the save itself,
+    /// which the game writes into a slot of its own.
+    static let keepsPlaceKey = "keepsPlace"
+    static var keepsPlace: Bool { UserDefaults.standard.object(forKey: keepsPlaceKey) as? Bool ?? true }
+    static let autosaveLines: Int32 = 5
+    static var autosave: URL { saves.appendingPathComponent("data1200.ksd") }
+    static var hasAutosave: Bool { fileManager.fileExists(atPath: autosave.path) }
+
     /// The folder the engine is given: links to the archives, the saves and the
     /// hook. Made anew at every start of the game.
     static var work: URL {
