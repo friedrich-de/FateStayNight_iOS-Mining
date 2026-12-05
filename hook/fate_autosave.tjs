@@ -9,6 +9,12 @@
 // The game notes a place to save at every page (a label "*pageN|" of a scene's script) and a
 // save holds the last place noted; so one save a page keeps all there is to keep.
 //
+// A save of the game also holds the last 24 places with all their variables, for the game's
+// way back through the pages read: one to two megabytes, where the place alone is a twentieth
+// of that. The save of every page leaves them out; the save that is asked for when the app
+// leaves the screen has them. So after the app was left and ended, the game comes back whole;
+// after a crash it comes back at its page, without the way back to the pages before it.
+//
 // The slot is 1200. The game keeps the player's saves in slots 0 to 959 (the last ten are the
 // quick saves) and shows only those in its menus; from 999 on it names the files
 // "data<N>.ksd" and uses them for itself (999 for the way back to the title, 1000 for its own
@@ -30,12 +36,13 @@
 // dictionary first, where it is void.)
 
 global.__auto = %[
-	version: 2,
+	version: 3,
 	slot: 1200,
 	apart: 2000,    // milliseconds between two saves nobody asked for: fast-forward passes many pages in one second
 	every: 0,       // lines between two saves; 0: off
 	lines: 0,       // lines read since the last save
 	fresh: false,   // the game has noted a place since the last save
+	whole: true,    // the last save holds the places before it too (or there is nothing to add to it)
 	last: 0,        // when the last save was written (tick count)
 	took: 0,        // how long the last save took (milliseconds)
 	saves: 0,       // saves written since the start
@@ -83,8 +90,9 @@ global.__auto.inStory = function()
 
 // Writes the save when the game has noted a place of the story that is not saved yet.
 // Between two saves that nobody asked for lie two seconds at least. A save that was asked for
-// also writes what the game keeps beside its saves (what was read, the settings), which it
-// otherwise writes when it is closed: an app is ended without that.
+// holds the places before it too, so it is also written when the page's own save is there;
+// and it writes what the game keeps beside its saves (what was read, the settings), which the
+// game otherwise writes when it is closed: an app is ended without that.
 global.__auto.save = function(asked)
 {
 	var a = global.__auto;
@@ -96,7 +104,7 @@ global.__auto.save = function(asked)
 			return 0;
 		}
 		var written = 0;
-		if (a.fresh && kag.canStore() && global.__auto.inStory())
+		if ((a.fresh || (asked && !a.whole)) && kag.canStore() && global.__auto.inStory())
 		{
 			var now = global.System.getTickCount();
 			if (asked || a.last == 0 || now - a.last >= a.apart)
@@ -106,7 +114,7 @@ global.__auto.save = function(asked)
 				// game that the place is in none of their saves. This save is not one of theirs.
 				var known = typeof(kag.isChangedAfterSaving) !== "undefined";
 				var changed = known ? kag.isChangedAfterSaving : void;
-				var done = kag.saveBookMark(a.slot, true);
+				var done = kag.saveBookMark(a.slot, asked ? true : false);
 				kag.isChangedAfterSaving = changed if known;
 				if (!done)
 				{
@@ -118,6 +126,7 @@ global.__auto.save = function(asked)
 				a.last = now;
 				a.lines = 0;
 				a.fresh = false;
+				a.whole = asked ? true : false;
 				a.saves++;
 				written = 1;
 			}
@@ -224,6 +233,7 @@ global.__auto.resume = function()
 		a.resumed = 1;
 		a.lines = 0;
 		a.fresh = false;
+		a.whole = true;
 		return 1;
 	}
 	catch (e)
@@ -244,7 +254,7 @@ global.__auto.resume = function()
 	}
 };
 
-// Where the auto save stands: {"every", "lines", "fresh", "saves", "took", "resumed",
+// Where the auto save stands: {"every", "lines", "fresh", "whole", "saves", "took", "resumed",
 // "waiting", "broken", "canStore", "place", "problem"}.
 global.__auto.state = function()
 {
@@ -262,8 +272,8 @@ global.__auto.state = function()
 			}
 			return out + "\"";
 		};
-		return "{\"every\":%d,\"lines\":%d,\"fresh\":%s,\"saves\":%d,\"took\":%d,\"resumed\":%d,\"waiting\":%s,\"broken\":%s,\"canStore\":%s,\"place\":%s,\"problem\":%s}".sprintf(
-			a.every, a.lines, a.fresh ? "true" : "false", a.saves, a.took, a.resumed, a.want ? "true" : "false",
+		return "{\"every\":%d,\"lines\":%d,\"fresh\":%s,\"whole\":%s,\"saves\":%d,\"took\":%d,\"resumed\":%d,\"waiting\":%s,\"broken\":%s,\"canStore\":%s,\"place\":%s,\"problem\":%s}".sprintf(
+			a.every, a.lines, a.fresh ? "true" : "false", a.whole ? "true" : "false", a.saves, a.took, a.resumed, a.want ? "true" : "false",
 			a.broken ? "true" : "false", global.kag.canStore() ? "true" : "false", q(global.__auto.place()), q(a.problem));
 	}
 	catch (e)

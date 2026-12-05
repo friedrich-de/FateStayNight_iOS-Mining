@@ -16,8 +16,8 @@ The runs, each a start of the game, in this order (all of them unless some are n
   again    The next start, told to go on from the save, asked every frame as the app asks. The
            first line that waits has to be the first line of the page the last save was written
            at. Reads 9 lines; then a save is asked for, as the app asks when it leaves the
-           screen, and the game is told that the prologue was seen, so that the next start shows
-           the logo and the title.
+           screen: it has to be written, with the pages before it. The game is then told that
+           the prologue was seen, so that the next start shows the logo and the title.
   title    A start that is not told to go on: the logo, the title. A save asked for at the title
            has to be refused and the save's file has to stay as it is.
   back     A start told to go on, now with the logo in its way: the first line has to be the
@@ -160,6 +160,7 @@ def main():
             if written and read:
                 state = json.loads(read[0][-1])
                 known["place"], known["first"] = written[-1][1], written[-1][2]
+                known["bytes"] = os.path.getsize(save) if os.path.exists(save) else 0
                 print("  the last save: %s, its page begins: %s" % (known["place"], known["first"][:30]))
                 print("  a save took %d ms, the file has %d bytes, the game stood at %s" % (
                     state["took"], os.path.getsize(save) if os.path.exists(save) else 0, read[0][1]))
@@ -178,9 +179,14 @@ def main():
                   first[0][2][:30] if first else "")
             check(name, "9 lines read from there", bool(read), read[0][:2] if read else run.said("gave up"))
             check(name, "no message box", not run.boxes, run.boxes[:1])
+            small = known.get("bytes", 0)
+            check(name, "the save asked for holds the pages before it too, a page's own save does not",
+                  (run.evals(1740) or ["?"])[0] == "1" and os.path.getsize(save) > small * 2,
+                  "%d bytes after %d" % (os.path.getsize(save), small))
             state = json.loads((run.evals(1750) or ["{}"])[0])
             check(name, "the save asked for on leaving holds the page on the screen",
-                  bool(read) and state.get("fresh") is False and state.get("place") == read[0][1] and state.get("problem") == "",
+                  bool(read) and state.get("fresh") is False and state.get("whole") is True
+                  and state.get("place") == read[0][1] and state.get("problem") == "",
                   "save(1) answered %s, %s" % ((run.evals(1740) or ["?"])[0], state))
             if read:
                 known["place"], known["first"] = read[0][1], read[0][2]

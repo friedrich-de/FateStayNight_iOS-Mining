@@ -27,13 +27,15 @@ struct LauncherView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                keepPlaceCard
-                miningCard
-                importCard
                 if let error = model.errorMessage {
                     Text(error).foregroundStyle(.red)
                 }
+                // Without a game the way to bring one in comes first; with one it is the last card.
+                if model.gameFolder == nil { importCard }
+                keepPlaceCard
                 controlsHelp
+                miningCard
+                if model.gameFolder != nil { importCard }
             }
             .padding(.horizontal, 40)
             .padding(.vertical, 36)
