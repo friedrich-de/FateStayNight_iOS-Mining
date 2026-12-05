@@ -1,6 +1,6 @@
 # What was checked
 
-State of 5 December 2026, pre-release 0.1 (build 0.1.6). The game is the Japanese game of the Ultimate Edition patch
+State of 5 December 2026, pre-release 0.1 (build 0.1.7). The game is the Japanese game of the Ultimate Edition patch
 v1.1.5 (the eleven archives the README names), from a player's own copy.
 
 ## Checked
@@ -13,7 +13,7 @@ v1.1.5 (the eleven archives the README names), from a player's own copy.
 | `build/kit/kit_test kit` (the kit against a made-up AnkiConnect and audio source) | 195 checks pass |
 | `build/kit/anki_app_test`, `build/kit/anki_target_test kit` | 189 and 100 checks pass |
 | `node --test kit/tests/page/*.test.mjs` (the popup page's arithmetic) | 12 pass |
-| `app/Tests/FolderImportTests.swift` (the import from Files: what is copied, what is refused) | 8 checks pass |
+| `app/Tests/FolderImportTests.swift` (the import from Files: what is copied, what is refused) | 9 checks pass |
 
 **Every scene of the game, fast-forwarded** ([how](DEVELOPING.md#every-scene-fast-forwarded)). Each of the 724
 scene files was opened in a fresh game through the patch's own flow chart and fast-forwarded until the game was in
@@ -26,7 +26,10 @@ are in the flow chart; five are not and cannot be opened this way.
 | KiriKit's Mac harness, the engine of the app, as build 0.1.1 had it (`tools/sweep/mac_pass.sh`) | Of the 719 scenes, 710 run through and nine crash, all at the same place in the engine: where the game mirrors a picture (`セイバールート三日目-04`, `十一日目-09`, `-11`, `-12`, `十三日目-02`, `凛ルート十四日目-26`, `桜ルート十四日目-04`, `十五日目-05`, `-10`). No message box and no script error in any scene. |
 | KiriKit's Mac harness with `engine/patches/krkr2.patch`, as the builds from 0.1.2 on have it | All 719 scenes run through, the nine among them: 603 into a next scene, 66 to the title, 50 that the driver of that run did not see by name and that were run again with the driver as it is now (it looks at every frame): 49 seen, one that goes by within a single frame of fast-forward. No message box and no script error. In two of the 719 runs the engine crashed after the scene was through, while the game was quitting (once in the sound thread, once freeing a picture that was still being loaded). |
 
-On both engines the three routes' five epilogues and the last episode run to the title, staff rolls included.
+| KiriKit's Mac harness with the patch's high-resolution pictures (`FSN_HD=1`), the engine as the builds from 0.1.7 on have it | All 719 scenes run through, and no message box once a film has its window: before that, the four scenes that begin an opening film (`プロローグ3日目`, `セイバールート三日目-12`, `凛ルート三日目-06`, `-07`) stopped with the patch's report of a script error; run again with `hook/fate_compat.tjs` as it is now, they are through. In one of the 719 runs the engine crashed after the scene was through, while the game was quitting. |
+
+On both engines, and with the high-resolution pictures, the three routes' five epilogues and the last episode run
+to the title, staff rolls included.
 
 **Reading on line by line, on krkr2 for Linux**, with a click for every line and the hook asked at each: the whole
 prologue (2,324 lines, 759 with a voice) and 4,773 lines of the first days of two routes (1,840 with a voice). Every
@@ -79,6 +82,22 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
   log says so and the file is the larger one), goes on when it is brought back, and after the app was ended the next
   start is at the page that was on the screen, in the middle of the prologue's first day.
 
+**The high-resolution pictures** (`patch_hd.xp3`, the README's [section](../README.md#high-resolution-pictures)),
+as build 0.1.7 has them:
+
+* On KiriKit's Mac harness: the picture is 1280x960 over the game's coordinates of 800x600, and the prologue's
+  first line is drawn sharp. A tap at a character's place in the picture is that character for the mining hook
+  (three characters of a line and a place beside the text). `tools/autosave/mac_check.py` with `FSN_HD=1`: the
+  five starts all as they have to be (a page's save 129 KB in 7 ms).
+* In the Simulator: the launcher shows the switch when the folder has the file. With it on the game shows the
+  larger pictures; taps read on, a held finger opens the menu, a tap on the menu's "History" opens the history
+  and a tap with two fingers closes it, so a touch lands where it is seen. A tap on 静か in a voiced line marks the
+  word where it stands and shows the dictionary; the card has the word, the sentence, the line's voice and the
+  picture of the screen at 1280x960 (214 KB). The auto save writes its saves; a save written without the pictures
+  goes on with them, and one written with them goes on without. A new game from the title reaches the
+  prologue. With the pictures the app took 181 MB of memory in the middle of the prologue's first day, without
+  them 134 MB.
+
 **The touch controls** of build 0.1.6, in the Simulator, the mouse standing in for one finger and for two (with the
 Option key): a finger held for a second opens the game's menu, and lifting it is no tap; a tap with two fingers
 closes the menu again; two fingers held for three and a half seconds skip through the pages for as long as they are
@@ -90,6 +109,9 @@ held, and lifting them opens no menu; taps read on as before. The launcher lists
   iPhone as running, with the game folder copied in through the Files app (build 0.1.4).
 * **Auto save and the touch controls on a device**: real fingers, and the system ending the app while it is in the
   background. In the Simulator the app was ended from outside after it had left the screen.
+* **The high-resolution pictures on a device**: speed, memory and heat with the larger pictures, and adding the
+  file to the game folder in the Files app. Whether an opening film plays with them was not tried either: the
+  pass over all scenes fast-forwards past the films.
 * **The import from Files on a device** (a copy of 5 GB, from the device or from iCloud Drive). Its rules are
   checked, and the picker and a small copy in the Simulator; a real iPhone and a folder in iCloud Drive are not.
   The picker the builds up to 0.1.3 had was reported from a real iPhone as not reacting; 0.1.4 has another.
@@ -99,15 +121,17 @@ held, and lifting them opens no menu; taps read on as before. The launcher lists
   depends on earlier choices is taken one way only.
 * **The save and load menus, the flow chart's own screen, the settings, the extras**, and the opening films.
 * **The optional archives** `patch_vita_ost.xp3` and `patch_h.xp3`: the app gives them to the engine when they are
-  in the folder; neither was tried.
+  in the folder; neither was tried. Nor were the two together with the high-resolution pictures.
 * **Leaving the game and starting it again from the launcher** without ending the app. The engine can crash while
   a game is quitting (two of 719 runs of the pass above).
 * **A word's sound by ear**, and whether the game's sound goes on beside it on a device.
 
 ## Known limits
 
-* The game runs at its own 800x600. The patch's scripts turn their high-resolution mode off on this engine, so the
-  HD picture sets are not used.
+* Without `patch_hd.xp3` the game runs at its own 800x600. Of the patch's high-resolution sets the app uses that
+  first one (1280x960); the larger ones are left out.
+* With the high-resolution pictures the patch sets the text a little narrower: a line was seen to hold one
+  character more, so a page can break its lines at other places than without them.
 * The newer opening films (`patch_op.xp3`) are H.264, which the engine's film decoder does not have; the app leaves
   that archive out. Whether the original films in `video.xp3` play was not tried.
 * The text of a choice cannot be looked up: a tap on a choice takes it.

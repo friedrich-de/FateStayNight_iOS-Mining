@@ -24,7 +24,8 @@ installed, and you bring its folder onto the device yourself. The app plays the 
 * **Three scripts** run beside the game's own ([hook/](hook/)), and the game's archives are not changed.
   `fate_mining.tjs` knows the page as it stands: every character with its place, where each line ends, and which
   voice belongs to it. `fate_compat.tjs` gives the game's window a few members the patch's scripts read but only
-  define in their high-resolution mode, which this engine does not run; without it the game stops in the prologue.
+  define in their high-resolution mode (without them the game stops in the prologue), and, where that mode runs,
+  the one member a film of this engine lacks for it.
   `fate_autosave.tjs` keeps the reader's place ([docs/AUTOSAVE.md](docs/AUTOSAVE.md)).
 * **The app** ([app/](app/)) is the launcher, the game's screen and the layer between the three.
 
@@ -41,10 +42,10 @@ The folder of the installed game with the Ultimate Edition patch. The app uses t
 `data.xp3` `patch.xp3` `bgimage.xp3` `fgimage.xp3` `image.xp3` `etc.xp3` `rule.xp3` `sound.xp3` `bgm.xp3`
 `voice.xp3` `video.xp3`
 
-and, when they are there, `patch_vita_ost.xp3` (the PS2 and Vita soundtracks) and `patch_h.xp3`. It leaves out the
-two English archives (`patch_lang_english*.xp3`), the high-resolution pictures (`patch_hd*.xp3`) and the newer
-opening films (`patch_op.xp3`): the first because this is the Japanese game, the other two because the engine cannot
-show them yet.
+and, when they are there, `patch_vita_ost.xp3` (the PS2 and Vita soundtracks), `patch_h.xp3` and `patch_hd.xp3`
+(the patch's [high-resolution pictures](#high-resolution-pictures), 1.6 GB more). It leaves out the two English
+archives (`patch_lang_english*.xp3`), because this is the Japanese game, the larger high-resolution sets
+(`patch_hd_*.xp3`) and the newer opening films (`patch_op.xp3`), which the engine cannot show yet.
 
 ## Installing
 
@@ -104,6 +105,14 @@ With the launcher's switch "Auto save and continue" on, as it is unless you turn
 every page you read and when you leave the app, without a sound, into a slot of its own that the game's menus do
 not show. The next start goes on at the beginning of the page you were reading: the start button then reads
 "Continue". Your own saves are not touched. [docs/AUTOSAVE.md](docs/AUTOSAVE.md) has the details.
+
+## High-resolution pictures
+
+With the patch's `patch_hd.xp3` in the game folder, the launcher shows the switch "High-resolution pictures
+(1280x960)", on unless you turn it off, and the game shows the patch's pictures of 1280x960 in place of its own of
+800x600. Everything else stays as it is: the controls, the saves (one written with the switch on is read with it off,
+and the other way round), auto save, and mining. The file is 1.6 GB; bring it in with the game folder, or add it
+to the game folder later, in the Files app under "On My iPhone" in the app's folder, or with a cable.
 
 ## Mining
 

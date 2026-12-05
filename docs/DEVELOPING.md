@@ -6,7 +6,7 @@
 |---|---|
 | `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`, and the krkr2 core KiriKit fetches, with `engine/patches/krkr2.patch`. Everything it fetches and builds goes to `engine/Vendor` (not in git). |
 | `kit/` | The mining kit: dictionaries, Anki, the popup's page (see [MINING.md](MINING.md)). |
-| `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode), `fate_mining.tjs` (the script that knows the game's page) and `fate_autosave.tjs` (auto save and continue, [AUTOSAVE.md](AUTOSAVE.md)). |
+| `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode, and in that mode the window of a film, which the patch sizes a film through), `fate_mining.tjs` (the script that knows the game's page) and `fate_autosave.tjs` (auto save and continue, [AUTOSAVE.md](AUTOSAVE.md)). |
 | `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. |
 | `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the starts that check auto save and continue (`tools/autosave`), the popup page's test stage (`tools/mining_page`). |
 
@@ -126,7 +126,8 @@ crash, a fault of the hook as the hook's note.
 * `mac_pass.sh GAME scenes.txt OUT [WORKER WORKERS [FRAMES [STALLS]]]` runs them on KiriKit's Mac harness (below),
   with the files laid out as the app does, one line a scene in `OUT/summary-wN.txt` and the logs of the scenes
   that did not end as expected in `OUT/logs`. The harness runs in real time: a scene takes about six seconds, the
-  last episode with its staff roll three minutes (`FRAMES` 20000, `STALLS` 900).
+  last episode with its staff roll three minutes (`FRAMES` 20000, `STALLS` 900). `FSN_HD=1` runs them with the
+  patch's high-resolution pictures (`patch_hd.xp3` in `GAME`), as the app does when the player has them.
 
 Five of the 724 files are not in the flow chart and cannot be opened this way
 (`セイバールート五日目-01.ks`, `セイバールート六日目-02.ks`, `セイバールート十四日目-01.ks`, `凛ルート十四日目-30.ks`,
@@ -153,7 +154,8 @@ python3 tools/autosave/mac_check.py <game folder> /tmp/fsn-autosave
 Five starts of the game on the Mac harness, about three minutes: lines are read by a driver inside the game
 (`fate_autosave_check.tjs`), the game is killed, started again and told to go on, taken to its title, and given a
 save it cannot read. [AUTOSAVE.md](AUTOSAVE.md#checks) says what has to hold in each. It ends with `ok`.
-`FSN_HARNESS` names another harness than the one `engine/build.sh macos` builds.
+`FSN_HARNESS` names another harness than the one `engine/build.sh macos` builds; `FSN_HD=1` runs the five starts
+with the patch's high-resolution pictures.
 
 ### The app in the Simulator
 

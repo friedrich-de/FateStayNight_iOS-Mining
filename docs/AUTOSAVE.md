@@ -32,6 +32,9 @@ from there, or turn the switch off for a start at the title.
 
 A save that cannot be read is left alone and the game starts at its title.
 
+The save is the same with and without the patch's high-resolution pictures: one written with them is read without
+them, and the other way round.
+
 ## How it is made
 
 `hook/fate_autosave.tjs` is a script run in the game after the mining hook. The app calls four functions of it:
