@@ -1,6 +1,6 @@
 # What was checked
 
-State of 5 December 2026, pre-release 0.1 (build 0.1.4). The game is the Japanese game of the Ultimate Edition patch
+State of 5 December 2026, pre-release 0.1 (build 0.1.5). The game is the Japanese game of the Ultimate Edition patch
 v1.1.5 (the eleven archives the README names), from a player's own copy.
 
 ## Checked
@@ -34,6 +34,11 @@ line had its text, and no line a note of a problem. `tools/linux/hook_lines.py 1
 for each character, three taps on characters that come back as those characters, a tap beside the text that is the
 game's, the voice's file (TCW and Ogg). A character's place was compared with the picture for two lines.
 
+**Auto save and continue, on krkr2 for Linux** (`tools/linux/autosave_check.py`): 23 lines read with the auto save
+on (four saves, `data1200.ksd` written, the game's menus count 960 slots and not this one), the game ended and
+started again: it stands at the page that was being read, shows that page's first line, reads on from there, and the
+hook notes no problem.
+
 **Every tag and every member of the game's window the scripts use.** The 433 KAG tags in the game's 1,015 script
 files are all known to the running game or defined by a plugin script the game loads later, but for a handful in
 files the game never runs. Of the 136 members of the window the scripts name, the ones the engine lacks are given
@@ -61,6 +66,9 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
 * A word Anki has already is marked as known.
 * With an audio source set, the popup has its loudspeaker, and playing a word reports no error.
 * Build 0.1.2 starts and draws the prologue's first line; the unsigned package builds (5.3 MB).
+* Auto save and continue: nine lines read, the app sent to the background, ended and started again: the game is at
+  the first line of the page that was being read, without the logo and the title. Two more lines, the background
+  again: the save is written in that second ("auto save: saved").
 * The import: the system's folder picker opens, a folder under "On My iPhone" is chosen and its archives are
   copied (three small files that stand in for archives; an English archive and a text file beside them are left).
 
@@ -77,7 +85,8 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
 * **The save and load menus, the flow chart's own screen, the settings, the extras**, and the opening films.
 * **The optional archives** `patch_vita_ost.xp3` and `patch_h.xp3`: the app gives them to the engine when they are
   in the folder; neither was tried.
-* **Leaving the game and starting it again from the launcher**, and the app going to the background and back.
+* **Auto save and continue on a device**: the system ending the app in the background, a long session.
+* **Leaving the game and starting it again from the launcher**, and the app coming back from the background.
   The engine can crash while a game is quitting (two of 719 runs of the pass above).
 * **A word's sound by ear**, and whether the game's sound goes on beside it on a device.
 
@@ -90,4 +99,4 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
 * The text of a choice cannot be looked up: a tap on a choice takes it.
 * The patch's switches that live in the PC version's menu bar (soundtrack version and others) have no place in the
   app yet.
-* No auto save and continue yet, and no sending of lines to a VN Mining Server.
+* No sending of lines to a VN Mining Server.
