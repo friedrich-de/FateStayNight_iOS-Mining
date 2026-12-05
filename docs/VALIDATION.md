@@ -1,6 +1,6 @@
 # What was checked
 
-State of 5 December 2026, pre-release 0.1 (build 0.1.5). The game is the Japanese game of the Ultimate Edition patch
+State of 5 December 2026, pre-release 0.1 (build 0.1.6). The game is the Japanese game of the Ultimate Edition patch
 v1.1.5 (the eleven archives the README names), from a player's own copy.
 
 ## Checked
@@ -64,7 +64,7 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
 * The import: the system's folder picker opens, a folder under "On My iPhone" is chosen and its archives are
   copied (three small files that stand in for archives; an English archive and a text file beside them are left).
 
-**Auto save and continue** ([AUTOSAVE.md](AUTOSAVE.md)), build 0.1.5:
+**Auto save and continue** ([AUTOSAVE.md](AUTOSAVE.md)), as build 0.1.6 has it:
 
 * On KiriKit's Mac harness, `tools/autosave/mac_check.py`, five starts of the game, all as they have to be. In a
   game without saves 23 lines are read: a save is written at each page where two seconds have passed since the
@@ -79,7 +79,7 @@ source and dictionary (`tools/mining_page/neighbours.mjs`):
   log says so and the file is the larger one), goes on when it is brought back, and after the app was ended the next
   start is at the page that was on the screen, in the middle of the prologue's first day.
 
-**The touch controls**, build 0.1.5, in the Simulator, the mouse standing in for one finger and for two (with the
+**The touch controls** of build 0.1.6, in the Simulator, the mouse standing in for one finger and for two (with the
 Option key): a finger held for a second opens the game's menu, and lifting it is no tap; a tap with two fingers
 closes the menu again; two fingers held for three and a half seconds skip through the pages for as long as they are
 held, and lifting them opens no menu; taps read on as before. The launcher lists the controls.
@@ -115,4 +115,6 @@ held, and lifting them opens no menu; taps read on as before. The launcher lists
   app yet.
 * After an ending, or after "Return Top", the auto save still holds the last page of the story, and "Continue"
   goes back to it.
+* Build 0.1.5 had a first auto save: it saved every five lines, and a save taken while the game stood at its title
+  put the title in the place of the reader's page. 0.1.6 saves at every page and never at the title.
 * No sending of lines to a VN Mining Server.
