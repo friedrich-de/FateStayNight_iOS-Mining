@@ -72,6 +72,15 @@ void ore_answer_dialog(OreEngine *engine, int result);
    before it is paused and before it is destroyed. */
 void ore_set_paused(OreEngine *engine, int paused);
 
+/* For checks only (tools/sweep, docs/DEVELOPING.md): a driver script that is run in the game
+   after the app's own scripts. `folder` holds probe.tjs, the driver, and may hold before.txt,
+   one TJS expression that is evaluated before it (UTF-8). While a driver runs, a message box
+   of the game is logged and answered at once, the driver's log lines that begin with SWEEP- or
+   PROBE- go to the app's log, and a line "PROBE-SHOT <name>" has the picture written to
+   <folder>/out/<name>.jpg four frames later. To be called right after ore_create; 1 when the
+   driver will run. The apps call it in builds for testing alone. */
+int ore_probe(OreEngine *engine, const char *folder);
+
 /* Cards for the Anki app on the same device (docs/ANKI_APPS.md). AnkiMobile
    answers by opening this app with a link of the app's own scheme: pass every
    link the app is opened with here (UTF-8). Any thread. */

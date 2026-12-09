@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -183,6 +184,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
             val failure = Native.boot(session, names, if (keepsPlace) GamePaths.AUTOSAVE_LINES else 0, resume, hd)
             if (failure == null) {
                 booted = true
+                probeFolder()?.let { Native.probe(session, it.toByteArray()) }
                 // The engine learns of the kit: from now on it knows which character a tap hits.
                 if (popup != null) Native.setKit(session, MiningKit.kit)
                 if (resumed) postFrame()
@@ -990,9 +992,20 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
         }
     }
 
+    /**
+     * For checks (tools/sweep, docs/DEVELOPING.md): the folder of a driver script that is run
+     * in the game, named by the one who starts the screen. Only a build for testing takes it:
+     * a published build runs nothing but its own scripts.
+     */
+    private fun probeFolder(): String? {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+        return intent.getStringExtra(PROBE)?.takeIf { it.isNotEmpty() }
+    }
+
     companion object {
         const val GAME_FOLDER = "gameFolder"
         const val ERROR = "error"
+        const val PROBE = "probe"
         private const val GAME_WIDTH = 800
         private const val GAME_HEIGHT = 600
         /** How long a finger rests before it is held (UILongPressGestureRecognizer's minimumPressDuration). */

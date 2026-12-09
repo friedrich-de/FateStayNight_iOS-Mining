@@ -26,6 +26,8 @@
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
+
 #include "api/ore_api.h"
 #include "api/ore_kit_internal.h"
 #include "mining/anki_app.h"
@@ -93,6 +95,14 @@ struct OreEngine {
 
 	// The engine's last lines, for a failure that has to be told.
 	std::deque<std::string> log;
+
+	// A check's driver (ore_probe, tools/sweep): the folder the game is laid out in, the
+	// driver's name there, what is evaluated before it, and the folder its pictures go to. A
+	// picture the driver asked for is written a few frames later, when the game has drawn it.
+	std::string work_dir;
+	bool probing = false;
+	std::string probe_name, probe_before, probe_out, shot_name;
+	int shot_wait = 0;
 };
 
 namespace {
@@ -106,11 +116,32 @@ void say(char *err, int err_len, const std::string &text) {
 	err[err_len - 1] = 0;
 }
 
+// A line of the game's log while a check's driver runs. "PROBE-SHOT <name>" asks for the
+// picture as it stands a few frames from now (the driver holds the game still that long);
+// the driver's other lines go to the app's log, where the check reads them.
+void probe_line(OreEngine &e, const char *line) {
+	if (const char *shot = strstr(line, "PROBE-SHOT ")) {
+		std::string name;
+		for (const char *c = shot + 11; *c; ++c) {
+			const bool plain = (*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || *c == '-' || *c == '_';
+			if (!plain) break;
+			name.push_back(*c);
+		}
+		if (!name.empty() && name.size() < 64) {
+			e.shot_name = name;
+			e.shot_wait = 4;
+		}
+	} else if (strstr(line, "SWEEP-") || strstr(line, "PROBE-")) {
+		log_info("probe: %s", line);
+	}
+}
+
 void engine_log(void *context, const char *line) {
 	OreEngine *e = static_cast<OreEngine *>(context);
 	if (!e || !line) return;
 	e->log.emplace_back(line);
 	if (e->log.size() > 40) e->log.pop_front();
+	if (e->probing) probe_line(*e, line);
 #if defined(__ANDROID__)
 	// Android's log is the one place a device's run can be read from afterwards (adb logcat):
 	// all of a game's start, and after that the engine's own lines. The game's scripts write
@@ -128,6 +159,8 @@ int32_t engine_message(void *context, const char *text, const char *caption, con
 	std::string message = text ? text : "";
 	log_info("game message [%s]: %s", caption ? caption : "", message.c_str());
 	if (!e) return 0;
+	// A check's driver has nobody to answer: the line above is what the check reads.
+	if (e->probing) return 0;
 	if (!e->dialog) {
 		// Before the app listens (the game's start): kept, so a failed start can say why.
 		e->error = message;
@@ -337,6 +370,11 @@ void install_hook(OreEngine &e) {
 		if (ran && evaluate("global.__choice.version", version)) e.choices_waiting = true;
 		else log_info("save at every choice: not running (%s)", out.c_str());
 	}
+	if (!e.probe_name.empty()) {
+		bool ran = e.probe_before.empty() || evaluate(e.probe_before, out);
+		ran = ran && evaluate("Scripts.execStorage(System.exePath + \"" + e.probe_name + "\"), 1", out);
+		log_info("probe: %s", ran ? "the driver runs" : ("the driver does not run (" + out + ")").c_str());
+	}
 }
 
 // The save at every choice ties itself to the game's flow chart and its choices; asked every
@@ -476,6 +514,17 @@ std::string picture_jpeg(const OreEngine &e) {
 	return std::string(reinterpret_cast<const char *>(jpeg.data()), jpeg.size());
 }
 
+// The picture a check's driver asked for, as a JPEG in the probe's folder.
+void write_shot(OreEngine &e) {
+	const std::string jpeg = picture_jpeg(e);
+	const std::string path = e.probe_out + "/" + e.shot_name + ".jpg";
+	FILE *file = jpeg.empty() ? nullptr : fopen(path.c_str(), "wb");
+	const bool written = file && fwrite(jpeg.data(), 1, jpeg.size(), file) == jpeg.size();
+	if (file) fclose(file);
+	log_info("probe: picture %s %dx%d %s", e.shot_name.c_str(), e.width, e.height, written ? "written" : "NOT written");
+	e.shot_name.clear();
+}
+
 }  // namespace
 
 extern "C" {
@@ -496,6 +545,7 @@ OreEngine *ore_create(const OreConfig *config, char *err, int err_len) {
 		delete e;
 		return nullptr;
 	}
+	e->work_dir = config->work_dir;
 	e->auto_lines = config->autosave_lines > 0 ? config->autosave_lines : 0;
 	e->resume = e->auto_lines > 0 && config->resume != 0;
 	// The patch's scripts take their phone path when the system names itself as one: saves in
@@ -551,7 +601,36 @@ int ore_frame(OreEngine *e, int64_t) {
 	if (e->choices_waiting) choices_step(*e);
 	if (e->resuming) resume_step(*e);
 	take_picture(*e);
+	if (e->shot_wait > 0 && --e->shot_wait == 0) write_shot(*e);
 	return 0;
+}
+
+int ore_probe(OreEngine *e, const char *folder) {
+	if (!e || !folder || !*folder || e->hooked) return 0;
+	const std::string from = std::string(folder) + "/probe.tjs", to = e->work_dir + "/fate_probe.tjs";
+	std::string script, before;
+	auto read = [](const std::string &path, std::string &text) {
+		FILE *file = fopen(path.c_str(), "rb");
+		if (!file) return false;
+		char buffer[4096];
+		for (size_t got; (got = fread(buffer, 1, sizeof buffer, file)) > 0;) text.append(buffer, got);
+		fclose(file);
+		return true;
+	};
+	if (!read(from, script) || script.empty()) return 0;
+	FILE *copy = fopen(to.c_str(), "wb");
+	const bool copied = copy && fwrite(script.data(), 1, script.size(), copy) == script.size();
+	if (copy) fclose(copy);
+	if (!copied) return 0;
+	read(std::string(folder) + "/before.txt", before);
+	while (!before.empty() && (before.back() == '\n' || before.back() == '\r' || before.back() == ' ')) before.pop_back();
+	e->probe_before = before;
+	e->probe_out = std::string(folder) + "/out";
+	mkdir(e->probe_out.c_str(), 0770);
+	e->probe_name = "fate_probe.tjs";
+	e->probing = true;
+	log_info("probe: %s", folder);
+	return 1;
 }
 
 const char *ore_last_error(OreEngine *e) {

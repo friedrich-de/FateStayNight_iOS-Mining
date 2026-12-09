@@ -132,6 +132,12 @@ jbyteArray boot(JNIEnv *env, jclass, jlong handle, jobjectArray paths, jint auto
 	return nullptr;
 }
 
+// For checks (ore_probe): a driver script from this folder runs in the game after the app's own.
+jboolean probe(JNIEnv *env, jclass, jlong handle, jbyteArray folder) {
+	Session *s = session_of(handle);
+	return s->engine && ore_probe(s->engine, jni_string(env, folder).c_str()) == 1 ? JNI_TRUE : JNI_FALSE;
+}
+
 void destroy(JNIEnv *env, jclass, jlong handle) {
 	Session *s = session_of(handle);
 	{
@@ -388,6 +394,7 @@ jboolean fetch_step(JNIEnv *, jclass, jlong handle, jlong taken, jlong expected)
 const JNINativeMethod kMethods[] = {
     {"newSession", "(Lio/github/friedrich_de/fatestaynight/EngineHost;)J", reinterpret_cast<void *>(new_session)},
     {"boot", "(J[[BIZZ)[B", reinterpret_cast<void *>(boot)},
+    {"probe", "(J[B)Z", reinterpret_cast<void *>(probe)},
     {"destroy", "(J)V", reinterpret_cast<void *>(destroy)},
     {"frame", "(J)I", reinterpret_cast<void *>(frame)},
     {"lastError", "(J)[B", reinterpret_cast<void *>(last_error)},
