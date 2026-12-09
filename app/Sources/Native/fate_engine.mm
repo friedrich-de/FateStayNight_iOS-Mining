@@ -32,6 +32,7 @@
 #include "api/ore_kit_internal.h"
 #include "mining/anki_app.h"
 #include "mining/mining.h"
+#include "save_keep.h"
 #include "shiorikrkr.h"
 #include "util/json.h"
 #include "util/log.h"
@@ -57,6 +58,14 @@ struct OreEngine {
 	int auto_lines = 0;
 	bool auto_on = false, resume = false, resuming = false;
 	int resume_tries = 0;
+
+	// The copy kept beside the auto save (save_keep.h, docs/AUTOSAVE.md): the save's file and
+	// the copy's, the save as it was when the copy was made of it, when that was looked at
+	// last, and whether this start has gone back to the copy already.
+	std::string auto_file, auto_kept;
+	ore::FileStamp kept_of;
+	std::chrono::steady_clock::time_point kept_looked{};
+	bool kept_used = false;
 
 	// The save at every choice (hook/fate_choices.tjs): the script's name in the work folder,
 	// and whether it is still to tie itself to the game's objects, which the game makes while
@@ -392,6 +401,21 @@ void choices_step(OreEngine &e) {
 	}
 }
 
+// The copy kept beside the auto save. The game writes its save over the one before, in place,
+// and a device that loses power in that moment comes back with a file nobody can read; the
+// reader's place would be gone. So the save as it stands is made certain and copied to a
+// second file (whole, or not at all) whenever it is another than the one the copy was made
+// of: when a start has read it, when the app leaves the screen, and once a minute of reading.
+void keep_place(OreEngine &e, const char *when) {
+	if (e.auto_file.empty()) return;
+	const ore::FileStamp now = ore::file_stamp(e.auto_file);
+	if (!now.there() || now.size == 0 || now == e.kept_of) return;
+	e.kept_of = now;
+	ore::sync_file(e.auto_file);
+	if (ore::keep_copy(e.auto_file, e.auto_kept)) log_info("auto save: a copy is kept (%s, %lld bytes)", when, (long long)now.size);
+	else log_warn("auto save: the copy could not be written (%s)", when);
+}
+
 // Going on from the auto save: asked every frame until the game's start script is through and
 // the save is loaded, or there is none. The start script takes a second or two; after a
 // minute of frames the game is left to its title.
@@ -401,6 +425,7 @@ void resume_step(OreEngine &e) {
 	e.resuming = false;
 	if (out == "1") {
 		log_info("auto save: the game goes on from the save, %d frames after its start", e.resume_tries);
+		keep_place(e, "the save was read");
 	} else if (out == "0") {
 		// Given up: the script saves again from here on.
 		evaluate("global.__auto.want = false", out);
@@ -408,6 +433,21 @@ void resume_step(OreEngine &e) {
 	} else {
 		std::string problem;
 		evaluate("global.__auto.problem", problem);
+		// A save that is there and cannot be read: once, the copy kept before it takes its
+		// place and the game is asked again. (The script has left the game at its title, or
+		// on the way there; it loads once the title's script has begun, as at any start.)
+		if (starts_with(problem, "resume:") && !e.kept_used && ore::file_stamp(e.auto_kept).there()) {
+			e.kept_used = true;
+			std::string asked;
+			if (ore::keep_copy(e.auto_kept, e.auto_file) && evaluate("global.__auto.problem = \"\", global.__auto.want = true, 1", asked)) {
+				e.resuming = true;
+				e.resume_tries = 0;
+				log_info("auto save: the save could not be read (%s); going on from the copy kept before it", problem.c_str());
+				return;
+			}
+		}
+		// What is there now is not worth a copy; the next save is.
+		e.kept_of = ore::file_stamp(e.auto_file);
 		log_info("auto save: no save to go on from (%s) %s", out.c_str(), problem.c_str());
 	}
 }
@@ -418,6 +458,7 @@ void save_place(OreEngine &e) {
 	if (!e.started || e.quit || !e.auto_on || e.asking) return;
 	std::string out;
 	if (evaluate("global.__auto.save(1)", out)) log_info("auto save: %s", out == "1" ? "saved" : "nothing new to save");
+	if (!e.resuming) keep_place(e, "the app leaves the screen");
 }
 
 void take_picture(OreEngine &e) {
@@ -547,7 +588,14 @@ OreEngine *ore_create(const OreConfig *config, char *err, int err_len) {
 	}
 	e->work_dir = config->work_dir;
 	e->auto_lines = config->autosave_lines > 0 ? config->autosave_lines : 0;
+	if (e->auto_lines > 0) {
+		e->auto_file = std::string(config->save_dir) + "/data1200.ksd";
+		e->auto_kept = e->auto_file + ".kept";
+	}
 	e->resume = e->auto_lines > 0 && config->resume != 0;
+	// A start that does not go on from the save has not read it: what is there now is not
+	// copied, only what the game writes from here on.
+	if (!e->resume && !e->auto_file.empty()) e->kept_of = ore::file_stamp(e->auto_file);
 	// The patch's scripts take their phone path when the system names itself as one: saves in
 	// the game's own folder, no questions about folders, the plugins a phone runtime has.
 	// The patch's high-resolution mode is one its scripts turn on for Kirikiri Z alone, with a
@@ -602,6 +650,13 @@ int ore_frame(OreEngine *e, int64_t) {
 	if (e->resuming) resume_step(*e);
 	take_picture(*e);
 	if (e->shot_wait > 0 && --e->shot_wait == 0) write_shot(*e);
+	if (e->auto_on && !e->resuming) {
+		const auto now = std::chrono::steady_clock::now();
+		if (now - e->kept_looked >= std::chrono::seconds(60)) {
+			e->kept_looked = now;
+			keep_place(*e, "a minute of reading");
+		}
+	}
 	return 0;
 }
 

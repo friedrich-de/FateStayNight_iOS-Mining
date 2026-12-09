@@ -7,6 +7,7 @@
 #   make -C kit tests
 #   build/kit/dict_test kit && build/kit/kit_test kit
 #   build/kit/anki_app_test && build/kit/anki_target_test kit
+#   build/kit/save_keep_test   (the copy kept beside the auto save: app/Sources/Native/save_keep.h)
 #   node --test kit/tests/page/*.test.mjs
 
 BUILD    := ../build/kit
@@ -18,7 +19,7 @@ LIBS     := -lsqlite3 -lz -lpthread
 # (ore_api.h, in the app) is only a header here.
 SRCS := $(wildcard src/dict/*.cpp) $(wildcard src/mining/*.cpp) $(wildcard src/util/*.cpp) src/api/ore_kit.cpp tests/test_host.cpp
 OBJS := $(SRCS:%.cpp=$(BUILD)/obj/%.o)
-TESTS := dict_test kit_test anki_app_test anki_target_test
+TESTS := dict_test kit_test anki_app_test anki_target_test save_keep_test
 
 tests: $(TESTS:%=$(BUILD)/%)
 
