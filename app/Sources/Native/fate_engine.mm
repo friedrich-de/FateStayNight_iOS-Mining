@@ -112,8 +112,10 @@ void engine_log(void *context, const char *line) {
 	e->log.emplace_back(line);
 	if (e->log.size() > 40) e->log.pop_front();
 #if defined(__ANDROID__)
-	// Android's log is the one place a device's run can be read from afterwards (adb logcat).
-	__android_log_write(ANDROID_LOG_DEBUG, "FateStayNightEngine", line);
+	// Android's log is the one place a device's run can be read from afterwards (adb logcat):
+	// all of a game's start, and after that the engine's own lines. The game's scripts write
+	// lines of their own at every page, which are theirs to keep.
+	if (!e->started || strncmp(line, "ShioriKrkr", 10) == 0) __android_log_write(ANDROID_LOG_DEBUG, "FateStayNightEngine", line);
 #elif DEBUG
 	fprintf(stderr, "krkr: %s\n", line);
 #endif

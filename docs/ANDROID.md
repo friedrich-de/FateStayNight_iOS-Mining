@@ -156,5 +156,8 @@ Android installs an update only over a package that was signed with the same key
   repository, `ANDROID_KEYSTORE_BASE64` (the keystore file, base64) and `ANDROID_KEYSTORE_PASSWORD`, and hands it to
   Gradle through `FSN_KEYSTORE`, `FSN_KEYSTORE_PASSWORD`, `FSN_KEY_ALIAS` (`fatestaynight`) and `FSN_KEY_PASSWORD`.
   The key itself is not in the repository. Where the secrets are not to be had, as in a pull request from a fork,
-  the package is built and kept with the run, signed with the runner's debug key, and not published.
+  the package is built and kept with the run, signed with the runner's debug key, and not published. The
+  certificate of the published builds' key has the SHA-256 fingerprint
+  `AB:D8:D5:71:27:4B:75:B1:9F:9C:5D:D1:58:10:00:08:1A:AC:4C:6D:80:CE:4C:ED:D5:E0:D6:1D:35:55:6D:6C`;
+  `apksigner verify --print-certs FateStayNight-Android.apk` shows a package's.
 * To sign a build of your own with your own key, set the same four variables before `./gradlew :app:assembleRelease`.
