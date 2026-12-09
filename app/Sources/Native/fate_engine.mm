@@ -33,6 +33,9 @@
 #include "shiorikrkr.h"
 #include "util/json.h"
 #include "util/log.h"
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 
 struct OreEngine {
 	std::string error;
@@ -108,7 +111,10 @@ void engine_log(void *context, const char *line) {
 	if (!e || !line) return;
 	e->log.emplace_back(line);
 	if (e->log.size() > 40) e->log.pop_front();
-#if DEBUG
+#if defined(__ANDROID__)
+	// Android's log is the one place a device's run can be read from afterwards (adb logcat).
+	__android_log_write(ANDROID_LOG_DEBUG, "FateStayNightEngine", line);
+#elif DEBUG
 	fprintf(stderr, "krkr: %s\n", line);
 #endif
 }

@@ -52,7 +52,7 @@ are hidden: swipe in from the edge of the screen to see them. The controls are t
 | Advance / confirm | Tap | Left button, Enter |
 | Look a word up, with [mining in the game](MINING.md) on | Tap the word | Click the word |
 | Menu / hide the text | Hold with one finger, tap with two fingers, or Back (the button or the gesture) | Right button |
-| History (text log) | Swipe down | Wheel up |
+| History (text log) | Swipe down; Back or a swipe up closes it | Wheel up; right button |
 | Skip | Hold with two fingers, for as long as both stay down | Hold Ctrl |
 
 The sliders of the game's settings, the volumes among them, follow a finger: a tap on a slider's bar puts the knob
@@ -100,6 +100,18 @@ updates.
 
 The game brings its own fonts in its archives. For text that names none, the app gives the engine a Japanese font
 of the device (Noto Sans CJK on nearly every device).
+
+## When something goes wrong
+
+When a game does not start, the launcher says why in a line. More is in Android's log, which a computer reads over
+a cable with `adb`, from the Android SDK's platform tools:
+
+```sh
+adb logcat -s FateStayNight FateStayNightEngine
+```
+
+`FateStayNight` has the app's own lines, among them, every 600 steps of the game, how long a step took and how
+long it took to put a picture on the screen. `FateStayNightEngine` has the engine's lines.
 
 ## Building from source
 

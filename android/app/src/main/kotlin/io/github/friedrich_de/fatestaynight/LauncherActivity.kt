@@ -78,6 +78,13 @@ class LauncherActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The icon, pressed while the app's task runs but was opened another way (the
+        // installer's "Open", say): Android then puts a second launcher on top of the task,
+        // over the game. The task is in front by now, and that is all the press asked for.
+        if (!isTaskRoot && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            finish()
+            return
+        }
         paths = GamePaths(this)
         Import.screen = this
         // What a copy left behind that the system cut short; not the folder a running copy fills.
