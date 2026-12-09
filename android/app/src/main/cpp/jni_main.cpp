@@ -4,7 +4,6 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
-#include <dlfcn.h>
 #include <jni.h>
 
 #include <cstring>
@@ -14,6 +13,7 @@
 #include "api/ore_api.h"
 #include "api/ore_kit.h"
 #include "jni_bridge.h"
+#include "shiorikrkr.h"
 #include "util/log.h"
 
 namespace {
@@ -22,6 +22,7 @@ using ore::jni_bytes;
 using ore::jni_string;
 
 jmethodID g_on_dialog = nullptr;
+jmethodID g_modal_frame = nullptr;
 
 // One game: the engine, the surface its picture goes to, and the Kotlin object that shows
 // its message boxes.
@@ -60,15 +61,15 @@ void on_dialog(void *ctx, const char *utf8_text, int kind) {
 	env->DeleteLocalRef(text);
 }
 
-// KiriKit has a way to hold its sound that is not part of shiorikrkr.h. Where the engine
-// library has it, the game is silent while the app is away; where not, nothing happens here.
-void suspend_engine_sound(bool suspended) {
-	using Suspend = void (*)(int32_t);
-	static Suspend suspend = [] {
-		void *engine = dlopen("libShioriKrkr.so", RTLD_NOW | RTLD_NOLOAD);
-		return engine ? reinterpret_cast<Suspend>(dlsym(engine, "shiorikrkr_suspend_audio")) : nullptr;
-	}();
-	if (suspend) suspend(suspended ? 1 : 0);
+// The game shows a modal window of its own (Window.showModal): the engine calls this over and
+// over on the engine's thread, inside the game's frame, until the window closes. The screen runs
+// one of its frames there (GameActivity.modalFrame). On the iPhone the run loop does the same.
+void on_modal_pump(void *ctx) {
+	auto *s = static_cast<Session *>(ctx);
+	JNIEnv *env = ore::jni_env();
+	if (!env || !s->host) return;
+	env->CallVoidMethod(s->host, g_modal_frame);
+	ore::jni_failed(env, "modalFrame");
 }
 
 // ---------------------------------------------------------------- the game's life
@@ -112,6 +113,7 @@ jbyteArray boot(JNIEnv *env, jclass, jlong handle, jobjectArray paths, jint auto
 	OreEngine *engine = ore_create(&config, error, int(sizeof error));
 	if (!engine) return jni_bytes(env, error[0] ? error : "The game could not be started.");
 	ore_set_ui_callbacks(engine, s, on_dialog);
+	shiorikrkr_set_modal_pump(on_modal_pump, s);
 	std::lock_guard<std::mutex> lock(s->window_mu);
 	s->engine = engine;
 	s->window_fresh = true;
@@ -130,6 +132,7 @@ void destroy(JNIEnv *env, jclass, jlong handle) {
 	}
 	if (engine) {
 		ore_set_kit(engine, nullptr);
+		shiorikrkr_set_modal_pump(nullptr, nullptr);
 		// Saves the reader's place when the auto save is on.
 		ore_destroy(engine);
 	}
@@ -152,7 +155,8 @@ void set_paused(JNIEnv *, jclass, jlong handle, jboolean paused) {
 	Session *s = session_of(handle);
 	if (!s->engine) return;
 	ore_set_paused(s->engine, paused ? 1 : 0);
-	suspend_engine_sound(paused);
+	// The process goes on while the app is away: the game's sound stops with it.
+	shiorikrkr_suspend_audio(paused ? 1 : 0);
 }
 
 // ---------------------------------------------------------------- the picture
@@ -367,7 +371,8 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
 	jclass host = env->FindClass(ore::kHostClass);
 	if (!native || !host) return JNI_ERR;
 	g_on_dialog = env->GetMethodID(host, "onDialog", "([BI)V");
-	if (!g_on_dialog) return JNI_ERR;
+	g_modal_frame = env->GetMethodID(host, "modalFrame", "()V");
+	if (!g_on_dialog || !g_modal_frame) return JNI_ERR;
 	if (env->RegisterNatives(native, kMethods, jint(sizeof kMethods / sizeof kMethods[0])) != JNI_OK) return JNI_ERR;
 	return JNI_VERSION_1_6;
 }

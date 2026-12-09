@@ -92,9 +92,10 @@ abstract class CopyIntoAssets : DefaultTask() {
 
     @TaskAction
     fun copy() {
+        val folder = into.get()
         fs.sync {
             from(files)
-            into(assets.get().dir(into.get()).asFile)
+            into(if (folder.isEmpty()) assets.get().asFile else assets.get().dir(folder).asFile)
         }
     }
 }

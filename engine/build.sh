@@ -61,6 +61,9 @@ esac
 mkdir -p "$VENDOR"
 checkout "$VENDOR/KiriKit" "$KIRIKIT_URL" "$KIRIKIT_COMMIT" "$HERE/patches/kirikit.patch"
 if [ "$WHAT" = android ]; then
+    # kirikit.patch is staged first, so that "git -C engine/Vendor/KiriKit diff" shows the
+    # Android changes alone: that is how kirikit-android.patch is written anew after a change.
+    git -C "$VENDOR/KiriKit" add -A
     git -C "$VENDOR/KiriKit" apply --whitespace=nowarn "$HERE/patches/kirikit-android.patch"
 else
     checkout "$VENDOR/shiori" "$SHIORI_URL" "$SHIORI_COMMIT"

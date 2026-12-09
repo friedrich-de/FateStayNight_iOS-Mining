@@ -9,6 +9,13 @@ interface EngineHost {
      * inside the game's frame until [Native.answerDialog] has been called, from another thread.
      */
     fun onDialog(text: ByteArray, kind: Int)
+
+    /**
+     * The game shows a modal window of its own: the engine's thread stays inside the game's
+     * frame, and the engine calls this over and over until the window closes. The screen runs
+     * one of its frames here: the input it holds, a step of the game, the picture.
+     */
+    fun modalFrame()
 }
 
 /**

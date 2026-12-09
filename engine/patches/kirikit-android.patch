@@ -1,14 +1,15 @@
 diff --git a/Engine/CMakeLists.txt b/Engine/CMakeLists.txt
-index ddfedc4..2a61533 100644
+index ddfedc4..626c138 100644
 --- a/Engine/CMakeLists.txt
 +++ b/Engine/CMakeLists.txt
-@@ -8,7 +8,14 @@
+@@ -8,7 +8,15 @@
  # shiorikrkr.h. Built per slice by Scripts/krkr2/build-framework.sh; on macOS it also builds
  # the harness.
  cmake_minimum_required(VERSION 3.28)
 -project(ShioriKrkr LANGUAGES C CXX OBJC OBJCXX)
-+if(CMAKE_SYSTEM_NAME STREQUAL "Android")
-+    # Android: the Objective-C++ files of the environment are built as C++ (their Apple parts
++if(DEFINED ANDROID_ABI OR CMAKE_SYSTEM_NAME STREQUAL "Android")
++    # Android (the NDK's toolchain file is read by project(), so the ABI given on the command
++    # line tells it here): the Objective-C++ files of the environment are built as C++ (their Apple parts
 +    # are behind __APPLE__), the Metal compositor is left out, and the libraries come from
 +    # SHIORIKRKR_ANDROID_DEPS (a folder with include/ and lib/) instead of vcpkg.
 +    project(ShioriKrkr LANGUAGES C CXX)
@@ -18,7 +19,7 @@ index ddfedc4..2a61533 100644
  
  set(CMAKE_C_STANDARD 17)
  set(CMAKE_CXX_STANDARD 17)
-@@ -28,6 +35,10 @@ set(HERE "${CMAKE_CURRENT_SOURCE_DIR}")
+@@ -28,6 +36,10 @@ set(HERE "${CMAKE_CURRENT_SOURCE_DIR}")
  
  if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
      set(IOS TRUE)
@@ -29,29 +30,39 @@ index ddfedc4..2a61533 100644
  else()
      set(MACOS TRUE)
  endif()
-@@ -161,6 +172,10 @@ file(GLOB SHIORI_ENVIRON_SOURCES CONFIGURE_DEPENDS "${HERE}/environ/*.cpp" "${HE
+@@ -161,6 +173,15 @@ file(GLOB SHIORI_ENVIRON_SOURCES CONFIGURE_DEPENDS "${HERE}/environ/*.cpp" "${HE
  
  set(SHIORI_SOURCES "${HERE}/shiorikrkr_host.mm" "${HERE}/cx_decrypt.cpp" "${HERE}/shiori_hx.cpp" "${HERE}/shiori_hx_link.cpp" "${HERE}/nekoworks.cpp" "${HERE}/cursor_decode.mm"
      "${HERE}/render/shiori_metal_render.mm" "${HERE}/render/shiori_layer_gpu.cpp" "${HERE}/shiorikrkr_movie.cpp")
 +if(ANDROID)
 +    list(REMOVE_ITEM SHIORI_SOURCES "${HERE}/render/shiori_metal_render.mm")
 +    list(APPEND SHIORI_SOURCES ${SHIORIKRKR_ANDROID_SOURCES})
++    # The phase vocoder's two helpers as its header declares them. Apple's linker drops the
++    # unused vocoder before it looks for them; Android's wants every name answered.
++    list(APPEND SOUND_SOURCES "${CORE}/sound/MathAlgorithms.cpp")
++    # They lie outside this folder and name its headers as the sources here do.
++    set_source_files_properties(${SHIORIKRKR_ANDROID_SOURCES} PROPERTIES INCLUDE_DIRECTORIES "${HERE}")
 +endif()
  set(SOURCES ${SHIORI_SOURCES} ${PARSERS} "${GEN}/tjsDateWordMap.inc" ${TJS2_SOURCES} ${BASE_SOURCES} ${VISUAL_SOURCES}
      ${SOUND_SOURCES} ${UTILS_SOURCES} ${OTHER_CORE_SOURCES} ${SHIORI_ENVIRON_SOURCES}
      ${KRKR2_PLUGIN_SOURCES} ${PLUGIN_SOURCES} "${HERE}/getlangname.cpp" "${HERE}/plugins/shiori_steam.cpp" "${HERE}/plugins/shiori_gamepad.cpp" "${HERE}/plugins/shiori_wavefilters.cpp" "${HERE}/plugins/shiori_kztouch.cpp" "${HERE}/plugins/shiori_windows_standins.cpp" "${HERE}/shiori_plugin_links.cpp"
-@@ -177,7 +192,9 @@ set_target_properties(ShioriKrkr PROPERTIES OUTPUT_NAME ShioriKrkr)
+@@ -177,7 +198,14 @@ set_target_properties(ShioriKrkr PROPERTIES OUTPUT_NAME ShioriKrkr)
  
  target_compile_definitions(ShioriKrkr PRIVATE NDEBUG=1 TJS_TEXT_OUT_CRLF __STDC_CONSTANT_MACROS
      USE_UNICODE_FSTRING SHIORIKRKR=1)
 -if(IOS)
 +if(ANDROID)
-+    target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_ANDROID=1)
++    # A Mac's file system takes a header's name in any case; a name written unlike its file
++    # gets a header here that leads to the file a Mac finds.
++    file(WRITE "${GEN}/case/LayerExBase.hpp" "#include \"layerExBase.hpp\"\n")
++    target_include_directories(ShioriKrkr PRIVATE "${GEN}/case")
++    # spdlog is the compiled library with fmt outside it, as vcpkg's targets say on Apple.
++    target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_ANDROID=1 SPDLOG_COMPILED_LIB SPDLOG_FMT_EXTERNAL)
 +elseif(IOS)
      target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_IOS=1)
  else()
      target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_MACOS=1 MACOS=1)
-@@ -187,8 +204,14 @@ endif()
+@@ -187,8 +215,14 @@ endif()
  set_property(SOURCE ${PARSERS} ${TJS2_SOURCES} ${BASE_SOURCES} ${VISUAL_SOURCES} ${SOUND_SOURCES}
      ${UTILS_SOURCES} ${OTHER_CORE_SOURCES} ${KRKR2_PLUGIN_SOURCES} ${PLUGIN_SOURCES}
      APPEND PROPERTY COMPILE_OPTIONS -w)
@@ -66,7 +77,7 @@ index ddfedc4..2a61533 100644
  
  target_include_directories(ShioriKrkr PRIVATE
      "${HERE}/compat" "${HERE}/compat/plugins"
-@@ -207,6 +230,33 @@ target_include_directories(ShioriKrkr SYSTEM PRIVATE
+@@ -207,6 +241,33 @@ target_include_directories(ShioriKrkr SYSTEM PRIVATE
      "${CORE}/plugin" "${CORE}/extension"
      "${KRKR2}/plugins")
  
@@ -201,7 +212,7 @@ index 5ad54ab..0f5ac92 100644
  bool decodeDIB(const uint8_t *data, size_t size, DecodedCursor &out) {
      if (size < 40 || u32(data) < 40) return false;
 diff --git a/Engine/environ/shiori_audio.mm b/Engine/environ/shiori_audio.mm
-index 0cd65b8..78305e4 100644
+index 0cd65b8..97cf1d2 100644
 --- a/Engine/environ/shiori_audio.mm
 +++ b/Engine/environ/shiori_audio.mm
 @@ -13,11 +13,17 @@
@@ -250,7 +261,7 @@ index 0cd65b8..78305e4 100644
  
      void shutdown() {
          std::lock_guard<std::recursive_mutex> unit(UnitLock);
-@@ -262,6 +282,104 @@ public:
+@@ -262,6 +282,103 @@ public:
          else shiori::log(std::string("ShioriKrkr: audio output couldn't restart (") + why + ")");
      }
  
@@ -279,8 +290,7 @@ index 0cd65b8..78305e4 100644
 +        AAudioStreamBuilder_setChannelCount(builder, 2);
 +        AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
 +        AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_NONE);
-+        AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
-+        AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_MUSIC);
++        // Usage and content type can be named from Android 9 only; the defaults (media, music) fit.
 +        AAudioStreamBuilder_setDataCallback(builder, render, this);
 +        AAudioStreamBuilder_setErrorCallback(builder, failed, this);
 +        const aaudio_result_t made = AAudioStreamBuilder_openStream(builder, &Unit);
@@ -355,7 +365,7 @@ index 0cd65b8..78305e4 100644
      // An interruption ended or the app came back: the same unit starts again (made again
      // when that fails).
      void resume(const char *why) {
-@@ -431,6 +549,7 @@ private:
+@@ -431,6 +548,7 @@ private:
      }
  
      AudioComponentInstance Unit = nullptr;
@@ -377,7 +387,7 @@ index 1c9c00c..06dd2e6 100644
  HostServices &host();
  void log(const std::string &line);
 diff --git a/Engine/environ/shiori_platform.mm b/Engine/environ/shiori_platform.mm
-index a436f6f..2e9b448 100644
+index a436f6f..4a7f495 100644
 --- a/Engine/environ/shiori_platform.mm
 +++ b/Engine/environ/shiori_platform.mm
 @@ -18,12 +18,19 @@
@@ -494,6 +504,22 @@ index a436f6f..2e9b448 100644
  }
  
  bool TVPWriteDataToFile(const ttstr &filepath, const void *data, unsigned int len) {
+@@ -224,9 +292,15 @@ bool TVP_stat(const char *name, tTVP_stat &s) {
+     if (::stat(name, &t) != 0) return false;
+     s.st_mode = t.st_mode;
+     s.st_size = t.st_size;
++#ifdef __APPLE__
+     s.st_atime = t.st_atimespec.tv_sec;
+     s.st_mtime = t.st_mtimespec.tv_sec;
+     s.st_ctime = t.st_ctimespec.tv_sec;
++#else
++    s.st_atime = t.st_atim.tv_sec;
++    s.st_mtime = t.st_mtim.tv_sec;
++    s.st_ctime = t.st_ctim.tv_sec;
++#endif
+     return true;
+ }
+ 
 diff --git a/Engine/environ/shiori_window.mm b/Engine/environ/shiori_window.mm
 index 1937896..f36098c 100644
 --- a/Engine/environ/shiori_window.mm

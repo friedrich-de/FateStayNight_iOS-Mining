@@ -9,8 +9,9 @@
 # Installs into engine/Vendor/android-deps/<abi>/:
 #   include/                 the headers (FreeType's as vcpkg lays them out: include/ft2build.h,
 #                            include/freetype/; also include/opus, include/plutovg, include/uchardet)
-#   lib/*.a                  static, release (-O2), position-independent; lib/cmake and
-#                            lib/pkgconfig too, for find_package(... CONFIG)
+#   lib/*.a                  static, release (-O2, no debug info; FFmpeg with its own -O3, as on
+#                            iOS), position-independent; lib/cmake and lib/pkgconfig too, for
+#                            find_package(... CONFIG) as KiriKit's CMake does it
 #   licenses/<name>.txt      each library's licence, for the app's notices
 #   ffmpeg-libs.txt          FFmpeg's static libraries, in link order, one per line (names in lib/)
 # Sources go to engine/Vendor/android-src (shared by both ABIs), build trees to
