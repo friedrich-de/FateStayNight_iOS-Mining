@@ -40,6 +40,13 @@
   build, which draws on the CPU, and "Exit game" crashed there. The memory is `malloc`'s with or without the
   allocator, and is now freed as that.
 
+* **A save cut short.** A save is a compressed text file that gives its sizes in its header, and the core copied as
+  many bytes as the header said, whether the file had them or not. A save cut short, as one written while the device
+  lost power can be, was a crash at every start of the game, because the patch's scripts read every save while the
+  game starts (with "Auto save and continue" off too): the player could not get back into the game until the file
+  was removed by hand. Sizes the file does not hold, or beyond reason, are now a file that cannot be read, as a
+  failed decompression is, and the game says so as for any save it cannot read.
+
 ### The sliders under a finger
 
 The game's sliders are made for a mouse: a knob of 11 by 20 pixels that is pressed and pulled, and a click on the

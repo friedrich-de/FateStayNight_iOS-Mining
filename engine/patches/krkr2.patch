@@ -18,6 +18,14 @@ ends it, and the same step then frees the pictures put aside before. With the
 software pictures the Android build draws with, that was a crash at "Exit
 game"; the memory is malloc's either way and is now freed as such.
 
+cpp/core/base/TextStream.cpp: a compressed text file (a save is one) gives its
+sizes in its header, and the reader copied as much as the header said. A save
+cut short, as one written while the device lost power can be, was a read past
+the end of the file's bytes and a crash, at every start: the patch's scripts
+read every save while the game starts. A size the file does not hold, or one
+beyond reason, is now a file that cannot be read, as a failed decompression is,
+and the game says so as it does for any save it cannot read.
+
 diff --git a/cpp/core/base/ScriptMgnIntf.cpp b/cpp/core/base/ScriptMgnIntf.cpp
 --- a/cpp/core/base/ScriptMgnIntf.cpp
 +++ b/cpp/core/base/ScriptMgnIntf.cpp
@@ -61,6 +69,27 @@ diff --git a/cpp/core/base/ScriptMgnIntf.cpp b/cpp/core/base/ScriptMgnIntf.cpp
  
      // set TJSGetRandomBits128
      TJSGetRandomBits128 = TVPGetRandomBits128;
+diff --git a/cpp/core/base/TextStream.cpp b/cpp/core/base/TextStream.cpp
+--- a/cpp/core/base/TextStream.cpp
++++ b/cpp/core/base/TextStream.cpp
+@@ -123,6 +123,17 @@
+                     *reinterpret_cast<std::uint64_t *>(ptr);
+                 ptr += 8;
+ 
++                // The sizes come from the file, which can be cut short (a save
++                // written as the device lost power) or be anything at all. A compressed
++                // part longer than what follows the header was read past the end of the
++                // buffer (a crash at every start, where the patch looks at every save),
++                // and a size beyond reason was a failed allocation. Both are a file that
++                // cannot be read, as a failed decompression is.
++                const std::uint64_t present = size - (3 + 2 + 16);
++                if(compressed == 0 || compressed > present ||
++                   uncompressed > (std::uint64_t(256) << 20) ||
++                   uncompressed % 2 != 0)
++                    TVPThrowExceptionMessage(TVPUnsupportedCipherMode, name);
+                 std::vector<std::uint8_t> compBuf(compressed);
+                 memcpy(compBuf.data(), ptr, compressed);
+ 
 diff --git a/cpp/core/visual/RenderManager.cpp b/cpp/core/visual/RenderManager.cpp
 --- a/cpp/core/visual/RenderManager.cpp
 +++ b/cpp/core/visual/RenderManager.cpp
