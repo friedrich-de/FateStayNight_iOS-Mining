@@ -44,6 +44,12 @@ object Native {
     @JvmStatic external fun boot(session: Long, paths: Array<ByteArray?>, autosaveLines: Int, resume: Boolean,
                                  hd: Boolean): ByteArray?
 
+    /**
+     * For checks (tools/sweep): the driver script in this folder is run in the game after
+     * the app's own scripts. Right after [boot]; false when the folder has no driver.
+     */
+    @JvmStatic external fun probe(session: Long, folder: ByteArray): Boolean
+
     /** Ends the game; with the auto save on, it saves the reader's place first. */
     @JvmStatic external fun destroy(session: Long)
 

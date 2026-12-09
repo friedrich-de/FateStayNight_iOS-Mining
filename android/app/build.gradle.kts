@@ -58,6 +58,15 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+        debug {
+            // The build for testing runs the same native code as the published one (the passes
+            // over the game's scenes, tools/sweep, are run with it): optimised, with symbols.
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+                }
+            }
+        }
     }
 
     lint {

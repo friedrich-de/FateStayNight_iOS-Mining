@@ -30,7 +30,13 @@ The title is never saved: a place at the title (after an ending, or after "Retur
 the last page of the story in the save. "Continue" then goes back to that page; the game's menu leads to the title
 from there, or turn the switch off for a start at the title.
 
-A save that cannot be read is left alone and the game starts at its title.
+**A second copy.** The game writes a save over the one before it, and a device that loses power in that moment can
+come back with a save that cannot be read. So the app keeps a copy of the auto save beside it,
+`data1200.ksd.kept`: after a start has gone on from the save, when the app leaves the screen, and once a minute
+while reading. A start that cannot read the save puts the copy in its place and goes on from there, which is at
+most a minute of reading earlier; nothing on the screen says so, the app's log does. When neither can be read, the
+game starts at its title. (A save cut short, as a power cut can leave one, crashed the engine at every start until
+the fix in `engine/patches/krkr2.patch`; it is now a save that cannot be read like any other.)
 
 The save is the same with and without the patch's high-resolution pictures: one written with them is read without
 them, and the other way round.
@@ -62,6 +68,14 @@ them, and the other way round.
 * **The way back to the title** ("Return Top") is a save of the game's own, slot 999, written whenever the title's
   menu comes up. A start that goes on past the title uses the one an earlier start wrote.
 
+* **The second copy** is the app's work, not the script's (`keep_place` and `resume_step` in
+  `app/Sources/Native/fate_engine.mm`, the file calls in `save_keep.h`). Whenever the save's file is another than
+  the one the copy was made of, the save is made certain on the disk and copied: under a name of its own first,
+  made certain too, and only then renamed to `data1200.ksd.kept`, so the copy is a whole save or the copy that was
+  there before. Nothing is copied while a start has yet to read the save, nor a save that a start could not read,
+  nor, at a start from the title, the save that was there before it. When the script answers that the save could
+  not be read, the copy is written over the save (once a start) and the script is asked again.
+
 In the app: `OreConfig.autosave_path`, `.autosave_lines` (1: every page) and `.resume`
 (`app/Sources/Native/api/ore_api.h`), `GamePaths.keepsPlace` and the card "Your place in the story" in the launcher.
 
@@ -79,7 +93,10 @@ driver inside the game that reads and reports.
 | `back` | Told to go on, with the logo in its way: the first line is the first line of the page `again` stood at. After the game's way back to the title a save asked for is refused. |
 | `broken` | The save's file is made unreadable: the game comes to its title. |
 
-[VALIDATION.md](VALIDATION.md) says what these and the runs in the Simulator found.
+The harness is not the app, so the second copy is not part of these starts: `build/kit/save_keep_test`
+(`make -C kit test`) checks the file calls, and the copy at work was checked in the Android app.
+
+[VALIDATION.md](VALIDATION.md) says what these and the runs in the Simulator and the Android emulator found.
 
 ## A save at every choice
 

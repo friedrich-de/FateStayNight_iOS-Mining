@@ -16,6 +16,13 @@
 // the same is said with globals set before this script runs: global.__sweepOpen = "<scene>",
 // global.__sweepQuit = 1, global.__sweepStalls = N. The script then waits for the title and
 // opens the scene with the function the patch has behind its argument.
+//
+// global.__sweepShots = "3,15,45" asks for pictures: at the third, fifteenth and forty-fifth
+// place where the scene's text would wait for a click (fast-forward passes them, and the
+// script counts them as the game comes by), fast-forward is stopped, the game stands still
+// for eight frames and the line "PROBE-SHOT <number>" is written, at which the app writes
+// the picture to a file (ore_probe; the Android pass, android_pass.py). The same number on
+// two runs is the same moment of the story, so their pictures can be laid side by side.
 
 (function()
 {
@@ -23,8 +30,14 @@
 		scene: global.System.getArgument("-flowchartopenbyscenario"),
 		quit: global.System.getArgument("-sweepquit") == "yes",
 		patience: global.System.getArgument("-sweepstalls") !== void ? +global.System.getArgument("-sweepstalls") : 120,
-		seen: false, scenes: [], cur: "", at: 0, turns: 0, last: "", same: 0, stalls: 0, choices: 0, done: "", open: false
+		seen: false, scenes: [], cur: "", at: 0, turns: 0, last: "", same: 0, stalls: 0, choices: 0, done: "", open: false,
+		shots: %[], waits: 0, shotAt: 0, shotTurns: 0, hold: 0, taken: 0
 	];
+	if (typeof(global.__sweepShots) == "String")
+	{
+		var wanted = global.__sweepShots.split(",");
+		for (var i = 0; i < wanted.count; i++) s.shots[+wanted[i]] = true;
+	}
 	if (typeof(global.__sweepOpen) == "String")
 	{
 		s.scene = global.__sweepOpen;
@@ -48,7 +61,7 @@
 		s.done = how;
 		var problem = (typeof(global.__mine) == "Object") ? global.__mine.problem : "(no hook)";
 		global.Debug.message("SWEEP-END " + how + " | scenes " + s.scenes.join(" ") + " | stalls " + s.stalls
-			+ " choices " + s.choices + " | problem " + problem);
+			+ " choices " + s.choices + " | waits " + s.waits + " shots " + s.taken + " | problem " + problem);
 		if (s.quit) global.System.exit(0);
 	};
 
@@ -64,6 +77,38 @@
 		return typeof(global.yesnolayer) == "Object" && isvalid(global.yesnolayer) && global.yesnolayer.enabled;
 	};
 
+	// A place where the text waits for a click, in fast-forward too: counted within the scene
+	// that was asked for, and where a picture is wanted, fast-forward ends so that the game
+	// waits there.
+	s.onWait = function()
+	{
+		var s = global.__sweep;
+		var kag = global.kag;
+		if (s.done != "" || s.open || s.shotAt != 0 || kag.conductor.curStorage != s.scene) return;
+		s.waits++;
+		if (s.shots[s.waits] !== void)
+		{
+			s.shotAt = s.waits;
+			kag.skipMode = 0;
+		}
+	};
+	if (typeof(global.__sweepShots) == "String" && typeof(global.kag.__sweep_showLineBreak) === "undefined")
+	{
+		var kag = global.kag;
+		kag.__sweep_showLineBreak = kag.showLineBreak;
+		kag.showLineBreak = function(elm)
+		{
+			global.__sweep.onWait();
+			return this.__sweep_showLineBreak(...);
+		} incontextof kag;
+		kag.__sweep_showPageBreak = kag.showPageBreak;
+		kag.showPageBreak = function(elm)
+		{
+			global.__sweep.onWait();
+			return this.__sweep_showPageBreak(...);
+		} incontextof kag;
+	}
+
 	s.handler = function(tick)
 	{
 		var s = global.__sweep;
@@ -72,14 +117,41 @@
 		var storage = kag.conductor.curStorage;
 		if (!s.open)
 		{
-			// Every frame: where the text waits for a click, fast-forward goes on at once.
-			if (kag.clickWaiting && kag.skipMode != 4 && !s.choosing() && !s.asking()) kag.skipToStop2();
+			// Every frame: where the text waits for a click, fast-forward goes on at once; but
+			// for a place a picture is asked of (onWait has stopped the game there), where the
+			// game stands still for eight frames first.
+			if (kag.clickWaiting && kag.skipMode != 4 && !s.choosing() && !s.asking())
+			{
+				if (s.shotAt == 0)
+					kag.skipToStop2();
+				else if (s.hold == 0)
+				{
+					s.hold = 8;
+					s.taken++;
+					global.Debug.message("PROBE-SHOT " + s.shotAt);
+				}
+				else if (--s.hold == 0)
+				{
+					s.shotAt = 0;
+					s.shotTurns = 0;
+					kag.skipToStop2();
+				}
+			}
 			// Every frame: the scene the game is in (fast-forward passes a short one in a few frames).
 			if (storage != s.cur)
 			{
 				s.cur = storage;
 				if (s.isScene(storage) && (s.scenes.count == 0 || s.scenes[s.scenes.count - 1] != storage)) s.scenes.add(storage);
 				if (storage == s.scene) s.seen = true;
+				// The next scene ends the run at once, not at the next look every 0.3 s: a
+				// short one goes by between two looks, and the run would end in the one after it,
+				// past a choice that is not the scene's own (which scene a run ends in would then
+				// depend on how fast fast-forward runs).
+				else if (s.seen && s.isScene(storage))
+				{
+					s.finish("next " + storage);
+					return;
+				}
 			}
 		}
 		// Every 0.3 s: where the game stands.
@@ -116,6 +188,10 @@
 			s.last = key;
 			s.same = 0;
 		}
+		else if (s.shotAt != 0)
+		{
+			// Held still for a picture: no stall.
+		}
 		else if (++s.same >= 3)
 		{
 			s.stalls++;
@@ -130,8 +206,14 @@
 			else
 				kag.onPrimaryClick();
 		}
+		// A picture's place where the game never came to wait (three seconds): given up.
+		if (s.shotAt != 0 && s.hold == 0 && ++s.shotTurns > 10)
+		{
+			s.shotAt = 0;
+			s.shotTurns = 0;
+		}
 		// Fast-forward, as the key for it does, wherever the game has left it.
-		if (kag.skipMode == 0 && !s.choosing() && !s.asking()) kag.skipToStop2();
+		if (kag.skipMode == 0 && s.shotAt == 0 && !s.choosing() && !s.asking()) kag.skipToStop2();
 	};
 
 	global.System.addContinuousHandler(s.handler);

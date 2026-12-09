@@ -58,6 +58,7 @@ jobs:
           build/kit/anki_target_test kit
           build/kit/dict_test kit
           build/kit/kit_test kit
+          build/kit/save_keep_test
           node --test kit/tests/page/*.test.mjs
           xcrun swiftc -parse-as-library -module-cache-path build/swift-module-cache \
             app/Sources/App/GamePaths.swift app/Sources/App/FolderImport.swift app/Tests/FolderImportTests.swift \

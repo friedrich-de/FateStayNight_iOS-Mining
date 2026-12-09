@@ -40,6 +40,13 @@
   build, which draws on the CPU, and "Exit game" crashed there. The memory is `malloc`'s with or without the
   allocator, and is now freed as that.
 
+* **A save cut short.** A save is a compressed text file that gives its sizes in its header, and the core copied as
+  many bytes as the header said, whether the file had them or not. A save cut short, as one written while the device
+  lost power can be, was a crash at every start of the game, because the patch's scripts read every save while the
+  game starts (with "Auto save and continue" off too): the player could not get back into the game until the file
+  was removed by hand. Sizes the file does not hold, or beyond reason, are now a file that cannot be read, as a
+  failed decompression is, and the game says so as for any save it cannot read.
+
 ### The sliders under a finger
 
 The game's sliders are made for a mouse: a knob of 11 by 20 pixels that is pressed and pulled, and a click on the
@@ -224,6 +231,21 @@ crash, a fault of the hook as the hook's note.
   that did not end as expected in `OUT/logs`. The harness runs in real time: a scene takes about six seconds, the
   last episode with its staff roll three minutes (`FRAMES` 20000, `STALLS` 900). `FSN_HD=1` runs them with the
   patch's high-resolution pictures (`patch_hd.xp3` in `GAME`), as the app does when the player has them.
+
+* `android_pass.py scenes.txt OUT [--serial S] [--worker W --workers N] [--hd on|off] [--shots 3,15,45,120,300]`
+  runs them in the Android app, on an emulator or a device that `adb` reaches, with the app's own scripts and
+  switches: one JSON line a scene in `OUT/pass.jsonl` (how it ended, the message boxes the game asked for, what
+  Android's log says of a crash), and in `OUT/shots` the pictures of the places `--shots` names. A place is the
+  count of the scene's click waits; the driver stops fast-forward there for eight frames, and the app writes the
+  picture as the player would see it. The same place is the same moment of the story on every run, so the
+  pictures of two runs (with and without the high-resolution pictures, or before and after a change) can be laid
+  side by side. The app has to be a build for testing (`./gradlew :app:assembleDebug`, the same native code as the
+  published build): only that takes a driver, through `ore_probe` of `app/Sources/Native/api/ore_api.h`. Several
+  emulators can share a list (`--worker`, `--workers`), and a pass that was stopped goes on where it was.
+  On a PC's emulator a scene takes 17 to 22 s; three read-only copies of one AVD side by side (`emulator -avd
+  NAME -read-only -port N`, the app installed on the AVD first) run a pass in an hour and a half. The staff rolls
+  outlast the default patience: run the epilogues again with `--stalls 900 --seconds 700`, and the last episode
+  with more than that (its staff roll alone takes five and a half minutes).
 
 Five of the 724 files are not in the flow chart and cannot be opened this way
 (`セイバールート五日目-01.ks`, `セイバールート六日目-02.ks`, `セイバールート十四日目-01.ks`, `凛ルート十四日目-30.ks`,

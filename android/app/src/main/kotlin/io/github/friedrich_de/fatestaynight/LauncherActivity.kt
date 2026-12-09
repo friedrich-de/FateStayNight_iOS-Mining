@@ -3,6 +3,7 @@ package io.github.friedrich_de.fatestaynight
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
@@ -138,8 +139,15 @@ class LauncherActivity : Activity() {
                 .setPositiveButton(R.string.ok, null).show()
         }
         refresh()
-        // For tests: "am start ... --ez autostart true" goes straight into the game.
-        if (savedInstanceState == null && intent.getBooleanExtra("autostart", false)) startGame()
+        // For tests: "am start ... --ez autostart true" goes straight into the game. A build for
+        // testing also takes the switch for the high-resolution pictures that way ("--ez hd
+        // false"), for the passes over the game's scenes (tools/sweep/android_pass.py).
+        if (savedInstanceState == null && intent.getBooleanExtra("autostart", false)) {
+            if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.hasExtra("hd")) {
+                paths.wantsHD = intent.getBooleanExtra("hd", true)
+            }
+            startGame()
+        }
     }
 
     // The notices file is wrapped at 80 columns and a dialog is narrower, which
@@ -271,7 +279,9 @@ class LauncherActivity : Activity() {
         if (Import.running || !canStart) return
         errorMessage = null
         show()
-        startActivityForResult(Intent(this, GameActivity::class.java).putExtra(GameActivity.GAME_FOLDER, folder.path),
+        // (A check's driver, tools/sweep: the game screen takes it in a build for testing alone.)
+        startActivityForResult(Intent(this, GameActivity::class.java).putExtra(GameActivity.GAME_FOLDER, folder.path)
+                                   .putExtra(GameActivity.PROBE, intent.getStringExtra(GameActivity.PROBE)),
                                REQUEST_GAME)
     }
 
