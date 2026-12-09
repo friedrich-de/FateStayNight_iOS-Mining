@@ -143,6 +143,15 @@
 				s.cur = storage;
 				if (s.isScene(storage) && (s.scenes.count == 0 || s.scenes[s.scenes.count - 1] != storage)) s.scenes.add(storage);
 				if (storage == s.scene) s.seen = true;
+				// The next scene ends the run at once, not at the next look every 0.3 s: a
+				// short one goes by between two looks, and the run would end in the one after it,
+				// past a choice that is not the scene's own (which scene a run ends in would then
+				// depend on how fast fast-forward runs).
+				else if (s.seen && s.isScene(storage))
+				{
+					s.finish("next " + storage);
+					return;
+				}
 			}
 		}
 		// Every 0.3 s: where the game stands.
