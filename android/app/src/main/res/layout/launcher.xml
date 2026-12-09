@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The first screen (LauncherActivity), as the iPhone app's launcher. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <!-- One column, centred and no wider than is good to read on a wide screen. -->
+        <LinearLayout
+            android:id="@+id/column"
+            android:layout_width="@dimen/column_width"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:orientation="vertical"
+            tools:ignore="UselessParent"
+            android:paddingStart="24dp"
+            android:paddingTop="28dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="32dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/game_title"
+                android:textColor="@color/primary_text"
+                android:textSize="30sp"
+                android:textStyle="bold" />
+
+            <TextView
+                style="@style/Note"
+                android:layout_marginTop="4dp"
+                android:text="@string/subtitle"
+                android:textSize="15sp" />
+
+            <LinearLayout style="@style/Card">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:text="@string/files_title" />
+
+                <TextView
+                    android:id="@+id/files_status"
+                    style="@style/Body"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/files_detail"
+                    style="@style/Note"
+                    android:layout_marginTop="4dp" />
+
+                <!-- Shown when the game folder has patch_hd.xp3. -->
+                <Switch
+                    android:id="@+id/hd_pictures"
+                    style="@style/SettingSwitch"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/hd_pictures"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/hd_missing"
+                    style="@style/Note"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/hd_missing"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/start"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:layout_marginTop="20dp"
+                android:background="@drawable/start_button"
+                android:stateListAnimator="@null"
+                android:text="@string/start_game"
+                android:textAllCaps="false"
+                android:textColor="@color/background"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/error"
+                style="@style/Body"
+                android:layout_marginTop="16dp"
+                android:textColor="@color/error"
+                android:visibility="gone" />
+
+            <!-- Without a game the way to bring one in comes first; with one it is the last card
+                 (LauncherActivity moves it). -->
+            <LinearLayout
+                android:id="@+id/import_card"
+                style="@style/Card">
+
+                <TextView
+                    android:id="@+id/import_title"
+                    style="@style/CardTitle"
+                    android:text="@string/import_files" />
+
+                <TextView
+                    android:id="@+id/import_by_cable"
+                    style="@style/Body" />
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/import_by_picker" />
+
+                <Button
+                    android:id="@+id/import_folder"
+                    style="@style/PlainButton"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/import_folder" />
+
+                <ProgressBar
+                    android:id="@+id/import_progress"
+                    style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/import_progress_text"
+                    style="@style/Note"
+                    android:layout_marginBottom="6dp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/import_result"
+                    style="@style/Body"
+                    android:layout_marginTop="4dp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/check_again"
+                    style="@style/PlainButton"
+                    android:text="@string/check_again" />
+            </LinearLayout>
+
+            <!-- Auto save and continue, and a save at every choice (docs/AUTOSAVE.md). -->
+            <LinearLayout style="@style/Card">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:text="@string/place_title" />
+
+                <Switch
+                    android:id="@+id/keep_place"
+                    style="@style/SettingSwitch"
+                    android:text="@string/keep_place" />
+
+                <TextView
+                    style="@style/Note"
+                    android:text="@string/keep_place_note" />
+
+                <TextView
+                    android:id="@+id/keep_place_saved"
+                    style="@style/Note"
+                    android:layout_marginTop="6dp"
+                    android:visibility="gone" />
+
+                <Switch
+                    android:id="@+id/save_choices"
+                    style="@style/SettingSwitch"
+                    android:layout_marginTop="10dp"
+                    android:text="@string/save_choices" />
+
+                <TextView
+                    style="@style/Note"
+                    android:text="@string/save_choices_note" />
+            </LinearLayout>
+
+            <!-- What the fingers do in the game (GameActivity). -->
+            <LinearLayout style="@style/Card">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:text="@string/controls_title" />
+
+                <TextView
+                    style="@style/Body"
+                    android:text="@string/control_tap"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/Note"
+                    android:text="@string/control_tap_note" />
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/control_hold"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/Note"
+                    android:text="@string/control_hold_note" />
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/control_skip"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/Note"
+                    android:text="@string/control_skip_note" />
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/control_swipe"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/Note"
+                    android:text="@string/control_swipe_note" />
+
+                <TextView
+                    style="@style/Body"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/control_word"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/Note"
+                    android:text="@string/control_word_note" />
+
+                <TextView
+                    style="@style/Note"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/controls_other" />
+            </LinearLayout>
+
+            <!-- Mining in the game (docs/MINING.md): a dictionary over the text, and cards for Anki. -->
+            <LinearLayout
+                android:id="@+id/kit_card"
+                style="@style/Card">
+
+                <TextView
+                    style="@style/CardTitle"
+                    android:text="@string/kit_title" />
+
+                <TextView
+                    android:id="@+id/kit_summary"
+                    style="@style/Body"
+                    android:text="@string/kit_note" />
+
+                <Button
+                    android:id="@+id/kit_set_up"
+                    style="@style/PlainButton"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/kit_set_up" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/licences"
+                style="@style/PlainButton"
+                android:layout_marginTop="16dp"
+                android:text="@string/licences" />
+        </LinearLayout>
+    </FrameLayout>
+</ScrollView>

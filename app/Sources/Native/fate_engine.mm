@@ -5,8 +5,19 @@
 // is a script beside them that knows the page as it stands. This file lays the
 // game folder out for the engine, runs the frames, carries input and the
 // picture, and answers what a tap on the text is by asking the hook.
+//
+// Android compiles this file as plain C++ (android/app/src/main/cpp/CMakeLists.txt):
+// what needs Apple's system has a version of its own there, below __APPLE__.
+#ifdef __APPLE__
 #import <CoreFoundation/CoreFoundation.h>
 #import <Foundation/Foundation.h>
+#else
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <system_error>
+#include <thread>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -63,8 +74,14 @@ struct OreEngine {
 	// A message box that waits for its answer.
 	void *ui_ctx = nullptr;
 	OreDialogCallback dialog = nullptr;
+#ifdef __APPLE__
 	bool asking = false;
 	int answer = 1;
+#else
+	// The engine's thread waits for the answer, which the app gives on a thread of its own.
+	std::atomic<bool> asking{false};
+	std::atomic<int> answer{1};
+#endif
 
 	// Mining: the kit, and the line it holds for the popup.
 	OreKit *kit = nullptr;
@@ -111,7 +128,13 @@ int32_t engine_message(void *context, const char *text, const char *caption, con
 	e->asking = true;
 	e->answer = 1;
 	e->dialog(e->ui_ctx, message.c_str(), count >= 2 ? 1 : 0);
+#ifdef __APPLE__
 	while (e->asking) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
+#else
+	// The engine runs on a thread of its own; the app shows the message box on its main
+	// thread and answers there (ore_answer_dialog). This thread waits for that.
+	while (e->asking) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+#endif
 	// The buttons are OK alone, or Yes and No in this order.
 	return count >= 2 && e->answer == 0 ? 1 : 0;
 }
@@ -141,6 +164,7 @@ bool wanted(const std::string &lower, bool hd) {
 
 // Lays the game out in the work folder: a link to each archive, the saves as
 // "savedata", the hook's script, and a font for text without one.
+#ifdef __APPLE__
 bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
 	@autoreleasepool {
 		NSFileManager *fm = NSFileManager.defaultManager;
@@ -192,6 +216,60 @@ bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
 		return true;
 	}
 }
+#else
+// The same with the C++ library's file system (Android). The work folder has to be on a file
+// system that takes links: the app's own folder, not the shared storage the game folder may be on.
+bool lay_out(const OreConfig &config, OreEngine &e, std::string &problem) {
+	namespace fs = std::filesystem;
+	if (!*config.data_dir || !*config.work_dir || !*config.save_dir) {
+		problem = "The game's folders have no names.";
+		return false;
+	}
+	const fs::path data(config.data_dir), work(config.work_dir), saves(config.save_dir);
+	std::error_code error, ignored;
+	// A link is removed, not what it points to: the game's archives and the saves stay.
+	fs::remove_all(work, ignored);
+	fs::create_directories(work, error);
+	if (error || !fs::is_directory(work, ignored)) {
+		problem = error ? error.message() : std::string();
+		if (problem.empty()) problem = "The work folder cannot be made.";
+		return false;
+	}
+	fs::create_directories(saves, ignored);
+	int archives = 0;
+	fs::directory_iterator entry(data, ignored), end;
+	for (; entry != end; entry.increment(ignored)) {
+		const std::string name = entry->path().filename().string();
+		std::string lower = name;
+		for (char &c : lower)
+			if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+		if (!wanted(lower, config.hd != 0)) continue;
+		fs::create_symlink(data / name, work / lower, error);
+		if (!error) {
+			++archives;
+			if (lower == "patch_hd.xp3") e.hd = true;
+		}
+	}
+	if (archives == 0 || !fs::exists(work / "data.xp3", ignored)) {
+		problem = "There is no data.xp3 in the game folder.";
+		return false;
+	}
+	fs::create_symlink(saves, work / "savedata", ignored);
+	auto script = [&](const char *path, std::string &name) {
+		if (!path || !*path) return;
+		const fs::path file(path);
+		std::error_code failed;
+		if (fs::copy_file(file, work / file.filename(), failed) && !failed) name = file.filename().string();
+	};
+	script(config.compat_path, e.compat_name);
+	script(config.hook_path, e.hook_name);
+	script(config.touch_path, e.touch_name);
+	script(config.autosave_path, e.auto_name);
+	script(config.choices_path, e.choices_name);
+	if (config.font_path && *config.font_path) fs::create_symlink(fs::path(config.font_path), work / "default.ttf", ignored);
+	return true;
+}
+#endif
 
 // Runs TJS in the game; false when the game is not there or the script threw.
 bool evaluate(const std::string &script, std::string &out) {

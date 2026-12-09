@@ -3,11 +3,16 @@
 # MPL-2.0), which is krkr2's KiriKiri core with an environment of its own for iOS, at a
 # pinned commit and with this repository's changes: engine/patches/kirikit.patch to KiriKit
 # itself, engine/patches/krkr2.patch to the core it fetches.
-# Everything goes to engine/Vendor (not in git). Needs a Mac with Xcode, CMake, Ninja and
-# Bison 3.8 or newer (brew install cmake ninja bison); the script finds Homebrew's Bison.
+# Everything goes to engine/Vendor (not in git). The Apple builds need a Mac with Xcode, CMake,
+# Ninja and Bison 3.8 or newer (brew install cmake ninja bison); the script finds Homebrew's
+# Bison. The Android build needs Linux (or a Mac) with the Android NDK, CMake 3.28 or newer,
+# Ninja, Bison 3.8, Python 3, make and git; engine/patches/kirikit-android.patch goes on top of
+# kirikit.patch there, and engine/android/deps.sh builds the libraries vcpkg builds for Apple.
 #
 #   engine/build.sh ios      # engine/Vendor/ShioriKrkr.xcframework, for the app (device and simulator)
 #   engine/build.sh macos    # KiriKit's test harness for a Mac, engine/Vendor/KiriKit/build/shiorikrkr/macos/shiorikrkr-harness
+#   engine/build.sh android  # engine/Vendor/android/<abi>/libShioriKrkr.so for arm64-v8a and x86_64
+#                            # (FSN_ANDROID_ABIS="arm64-v8a" for one), and engine/Vendor/licenses
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VENDOR="$HERE/Vendor"
@@ -55,12 +60,54 @@ esac
 
 mkdir -p "$VENDOR"
 checkout "$VENDOR/KiriKit" "$KIRIKIT_URL" "$KIRIKIT_COMMIT" "$HERE/patches/kirikit.patch"
-checkout "$VENDOR/shiori" "$SHIORI_URL" "$SHIORI_COMMIT"
-export SHIORI_FFMPEG="$VENDOR/shiori"
-[ -d "$VENDOR/shiori/Vendor/ffmpeg" ] || (cd "$VENDOR/shiori" && Scripts/ffmpeg/fetch-ffmpeg.sh)
+if [ "$WHAT" = android ]; then
+    git -C "$VENDOR/KiriKit" apply --whitespace=nowarn "$HERE/patches/kirikit-android.patch"
+else
+    checkout "$VENDOR/shiori" "$SHIORI_URL" "$SHIORI_COMMIT"
+    export SHIORI_FFMPEG="$VENDOR/shiori"
+    [ -d "$VENDOR/shiori/Vendor/ffmpeg" ] || (cd "$VENDOR/shiori" && Scripts/ffmpeg/fetch-ffmpeg.sh)
+fi
 
 cd "$VENDOR/KiriKit"
 case "$WHAT" in
+android)
+    # KiriKit's fetch of the core and its plug-ins, without vcpkg (the patch lets it stop there).
+    KIRIKIT_NO_VCPKG=1 fetch_core
+    NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/opt/android-sdk}/ndk/27.3.13750724}"
+    [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || { echo "No Android NDK at $NDK (set ANDROID_NDK_HOME)" >&2; exit 1; }
+    export ANDROID_NDK_HOME="$NDK"
+    for abi in ${FSN_ANDROID_ABIS:-arm64-v8a x86_64}; do
+        "$HERE/android/deps.sh" "$abi"
+        out="build/shiorikrkr/android-$abi"
+        cmake -S Engine -B "$out" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="$abi" -DANDROID_PLATFORM=26 -DANDROID_STL=c++_static \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DCMAKE_BUILD_TYPE=Release \
+            -DSHIORIKRKR_ANDROID_DEPS="$VENDOR/android-deps/$abi" \
+            -DSHIORIKRKR_ANDROID_SOURCES="$HERE/android/shiori_metal_android.cpp"
+        cmake --build "$out" -j "${FSN_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+        mkdir -p "$VENDOR/android/$abi"
+        rm -f "$VENDOR/android/$abi/STUB"
+        "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-unneeded -o "$VENDOR/android/$abi/libShioriKrkr.so" \
+            "$out/libShioriKrkr.so"
+        echo "== $VENDOR/android/$abi/libShioriKrkr.so"
+    done
+    # The licences of everything the engine is built from, for the app to carry.
+    rm -rf "$VENDOR/licenses"
+    mkdir -p "$VENDOR/licenses"
+    cp LICENSE "$VENDOR/licenses/KiriKit.txt"
+    cp Vendor/krkr2/LICENSE "$VENDOR/licenses/krkr2.txt"
+    [ -f Vendor/krkrsdl3/LICENSE ] && cp Vendor/krkrsdl3/LICENSE "$VENDOR/licenses/krkrsdl3.txt"
+    for plugin in Vendor/upstream-plugins/wamsoft/*; do
+        for name in LICENSE LICENSE.txt license.txt; do
+            [ -f "$plugin/$name" ] && cp "$plugin/$name" "$VENDOR/licenses/wamsoft-$(basename "$plugin").txt"
+        done
+    done
+    first="$(echo ${FSN_ANDROID_ABIS:-arm64-v8a} | cut -d ' ' -f 1)"
+    cp "$VENDOR/android-deps/$first/licenses/"*.txt "$VENDOR/licenses/"
+    ls "$VENDOR/licenses" | tr '\n' ' '
+    echo
+    ;;
 macos)
     fetch_core arm64-osx
     # A CMake cache made with the system's old Bison keeps naming it.
@@ -97,7 +144,7 @@ ios)
     echo
     ;;
 *)
-    echo "usage: engine/build.sh ios|macos" >&2
+    echo "usage: engine/build.sh ios|macos|android" >&2
     exit 2
     ;;
 esac
