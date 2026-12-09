@@ -166,7 +166,14 @@ void engine_log(void *context, const char *line) {
 int32_t engine_message(void *context, const char *text, const char *caption, const char *const *, int32_t count) {
 	OreEngine *e = static_cast<OreEngine *>(context);
 	std::string message = text ? text : "";
-	log_info("game message [%s]: %s", caption ? caption : "", message.c_str());
+	// On one line: a log ends a line where the text has a new one, and whoever reads the log
+	// for this message would see its first line alone.
+	std::string logged;
+	for (char c : message) {
+		if (c == '\n') logged += " / ";
+		else if (c != '\r') logged += c;
+	}
+	log_info("game message [%s]: %s", caption ? caption : "", logged.c_str());
 	if (!e) return 0;
 	// A check's driver has nobody to answer: the line above is what the check reads.
 	if (e->probing) return 0;

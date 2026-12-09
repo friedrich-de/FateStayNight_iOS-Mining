@@ -4,7 +4,7 @@ pass over all scenes (docs/DEVELOPING.md), with the app as it is built, its scri
 switches. One JSON line a scene, and the pictures the driver asked for.
 
     python3 tools/sweep/android_pass.py scenes.txt OUT [--serial emulator-5558] [--worker W --workers N]
-        [--hd on|off] [--shots 3,15,45,120,300] [--stalls 120] [--seconds 300]
+        [--hd on|off] [--shots 3,15,45,120,300] [--stalls 120] [--seconds 300] [--box-seconds 15]
 
 The app has to be a build for testing (./gradlew :app:assembleDebug): only that takes a driver.
 The game folder is in the app's folder already. scenes.txt holds one scene file's name a line
@@ -15,9 +15,11 @@ names already is left out, so a pass that was stopped goes on where it was.
 For every scene the app is ended, its saves are removed (no scene counts as read, and no auto
 save is gone on from), and the app is started into the game with the driver. A line says how
 the scene ended: the driver's own word ("next <scene>", "title", "other", "stuck <where>"),
-"crash" when the app's process was gone before the driver's line, or "time" when the scene was
-not through after --seconds. It also has the message boxes the game asked for (the patch's
-report of a script error is one), what Android's log says of a crash, and the pictures' names:
+"crash" when the app's process was gone before the driver's line, "box" when the game asked
+with a message box and was not through --box-seconds later (the patch's report of a script
+error is one, and the game goes nowhere after it; 0: wait on), or "time" when the scene was not
+through after --seconds. It also has the message boxes' texts, what Android's log says of a
+crash, and the pictures' names:
 OUT/shots/<number of the scene in the list>-<place>.jpg, where the place is the count of the
 scene's click waits (--shots; none with --shots "").
 
@@ -85,6 +87,7 @@ def run_scene(serial, number, scene, options, out):
         result["error"] = started.strip()[-300:]
         return result
     seen_running = False
+    box_since = 0.0
     lines = []
     while time.time() - began < options.seconds:
         time.sleep(1.0)
@@ -99,6 +102,14 @@ def run_scene(serial, number, scene, options, out):
         if seen_running and not alive:
             result["result"] = "crash"
             break
+        # A message box of the game (a driver's game answers it by itself): no scene of the
+        # flow chart shows one, and after the patch's report of a script error the game goes
+        # nowhere. So the scene is given a moment for its end and then left.
+        if any("game message [" in line for line in lines):
+            box_since = box_since or time.time()
+            if options.box_seconds > 0 and time.time() - box_since > options.box_seconds:
+                result["result"] = "box"
+                break
         # The app says "probe: ..." as soon as the game runs with the driver.
         if time.time() - began > 60 and not any("probe:" in line for line in lines):
             result["result"] = "no driver"
@@ -149,6 +160,7 @@ def main():
     parser.add_argument("--shots", default="3,15,45,120,300")
     parser.add_argument("--stalls", type=int, default=120)
     parser.add_argument("--seconds", type=int, default=300)
+    parser.add_argument("--box-seconds", type=int, default=15)
     options = parser.parse_args()
 
     scenes = [line.strip() for line in open(options.scenes, encoding="utf-8") if line.strip()]
