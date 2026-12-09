@@ -1,7 +1,7 @@
-# Fate/stay night [Réalta Nua] on iPhone and iPad, with mining
+# Fate/stay night [Réalta Nua] on iPhone, iPad and Android, with mining
 
 Plays the Japanese visual novel Fate/stay night [Réalta Nua] (TYPE-MOON), in the form of the Ultimate Edition
-patch, natively on iPhone and iPad,
+patch, natively on iPhone, iPad and Android devices,
 and makes Anki cards from what you read: a tap on a word of the text shows a dictionary over the game, and a button
 makes the card with the sentence, its voice, a picture of the scene and the word's sound.
 
@@ -15,12 +15,12 @@ installed, and you bring its folder onto the device yourself. The app plays the 
 
 * **The engine** is [KiriKit](https://github.com/OWCramer/KiriKit) (MPL-2.0): the KiriKiri core of
   [krkr2](https://github.com/2468785842/krkr2) with an environment of its own for iOS. It runs the game's own scripts.
-  This repository builds it from its source at a pinned commit with two small patches
-  ([engine/](engine/)).
+  This repository builds it from its source at a pinned commit with two small patches, and for Android with a
+  third that makes KiriKit's environment run there ([engine/](engine/)).
 * **The mining kit** ([kit/](kit/)) is the one of
   [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining): dictionaries in
   [Yomitan](https://yomitan.wiki/dictionaries/)'s format, looking words up with their inflections undone, cards through
-  an AnkiConnect or straight into AnkiMobile, and the dictionary popup's page.
+  an AnkiConnect or straight into AnkiMobile or AnkiDroid, and the dictionary popup's page.
 * **Five scripts** run beside the game's own ([hook/](hook/)), and the game's archives are not changed.
   `fate_mining.tjs` knows the page as it stands: every character with its place, where each line ends, and which
   voice belongs to it. `fate_compat.tjs` gives the game's window a few members the patch's scripts read but only
@@ -28,13 +28,18 @@ installed, and you bring its folder onto the device yourself. The app plays the 
   the one member a film of this engine lacks for it, and draws the furigana a little higher, clear of the word.
   `fate_touch.tjs` finds the game's sliders for a finger. `fate_autosave.tjs` keeps the reader's place and
   `fate_choices.tjs` saves at every choice ([docs/AUTOSAVE.md](docs/AUTOSAVE.md)).
-* **The app** ([app/](app/)) is the launcher, the game's screen and the layer between the three.
+* **The app** ([app/](app/)) is the launcher, the game's screen and the layer between the three. The Android app
+  ([android/](android/)) has its own launcher and game screen around the same layer.
 
 ## Supported devices
 
 | Device | How | Lowest system |
 |---|---|---|
 | iPhone, iPad | Sideloading (Feather, AltStore, SideStore, Sideloadly or Xcode) | iOS / iPadOS 17 |
+| Android phone, tablet | Install the APK | Android 8.0, 64-bit |
+
+The sections below describe the iPhone and iPad app. The Android app has the same launcher, controls, auto save and
+mining; what differs there (installing, where the game files go, AnkiDroid) is in [docs/ANDROID.md](docs/ANDROID.md).
 
 ## The game files
 
@@ -50,9 +55,10 @@ archives (`patch_lang_english*.xp3`), because this is the Japanese game, the lar
 
 ## Installing
 
-GitHub builds the unsigned package from the code of `main` after every change and publishes it as the release
-[Latest build](../../releases/latest) ([the workflow](.github/workflows/build.yml)). Every published build has a
-version of its own, 0.1.N, where N is the number of the build.
+GitHub builds the packages from the code of `main` after every change and publishes them as the release
+[Latest build](../../releases/latest) ([the workflow](.github/workflows/build.yml)): the unsigned package for iPhone
+and iPad, and `FateStayNight-Android.apk` ([docs/ANDROID.md](docs/ANDROID.md#installing)). Every published build
+has a version of its own, 0.1.N, where N is the number of the build.
 
 ### A source for Feather, AltStore or SideStore
 
@@ -141,6 +147,13 @@ On a Mac with Xcode, CMake, Ninja and Bison 3.8 or newer (`brew install cmake ni
 engine/build.sh ios          # the engine: engine/Vendor/ShioriKrkr.xcframework
 tools/apple/gen_project.sh   # app/FateStayNight.xcodeproj
 tools/apple/package.sh       # build/packages/FateStayNight-iOS-unsigned.ipa
+```
+
+For Android, on Linux or a Mac with the Android SDK and NDK ([docs/ANDROID.md](docs/ANDROID.md#building-from-source)):
+
+```sh
+engine/build.sh android                           # the engine: engine/Vendor/android/<abi>/libShioriKrkr.so
+(cd android && ./gradlew :app:assembleRelease)    # android/app/build/outputs/apk/release/app-release.apk
 ```
 
 [docs/DEVELOPING.md](docs/DEVELOPING.md) has the checks, the test set-ups and how the parts fit.
