@@ -35,6 +35,11 @@
   copy, so the game crashed wherever it mirrors a picture: in nine scenes, days 14 and 15 of one route among them.
   The copy now writes to its target and mirrors in place where source and target are the same.
 
+* **A picture freed after the game ended.** The step that ends a game frees the allocator pictures take their
+  memory from, and then the pictures that were put aside to be freed. Those are software pictures in the Android
+  build, which draws on the CPU, and "Exit game" crashed there. The memory is `malloc`'s with or without the
+  allocator, and is now freed as that.
+
 ### The sliders under a finger
 
 The game's sliders are made for a mouse: a knob of 11 by 20 pixels that is pressed and pulled, and a click on the

@@ -12,6 +12,12 @@ operations to the software path) and began a row one pixel early. The copy now
 writes to its target, as the plain copy does, and mirrors in place where source
 and target are the same.
 
+cpp/core/visual/impl/BitmapBitsAlloc.cpp: a picture's memory can be freed after
+the allocator is gone. A game that ends frees the allocator in the step that
+ends it, and the same step then frees the pictures put aside before. With the
+software pictures the Android build draws with, that was a crash at "Exit
+game"; the memory is malloc's either way and is now freed as such.
+
 diff --git a/cpp/core/base/ScriptMgnIntf.cpp b/cpp/core/base/ScriptMgnIntf.cpp
 --- a/cpp/core/base/ScriptMgnIntf.cpp
 +++ b/cpp/core/base/ScriptMgnIntf.cpp
@@ -191,3 +197,19 @@ diff --git a/cpp/core/visual/RenderManager.cpp b/cpp/core/visual/RenderManager.c
              }
          } else {
              // 			tjs_int spitch = _src->GetPitch(), dpitch =
+diff --git a/cpp/core/visual/impl/BitmapBitsAlloc.cpp b/cpp/core/visual/impl/BitmapBitsAlloc.cpp
+--- a/cpp/core/visual/impl/BitmapBitsAlloc.cpp
++++ b/cpp/core/visual/impl/BitmapBitsAlloc.cpp
+@@ -196,6 +196,11 @@ void tTVPBitmapBitsAlloc::Free(void *ptr) {
+             TVPThrowExceptionMessage(
+                 TVPLayerBitmapBufferOverrunDetectedCheckYourDrawingCode);
+ 
+-        Allocator->free(record->alloc_ptr);
++        // The allocator goes when a game ends (FreeAllocator). A picture that is freed after
++        // that, by the step that ended the game, came from malloc all the same.
++        if(Allocator)
++            Allocator->free(record->alloc_ptr);
++        else
++            ::free(record->alloc_ptr);
+     }
+ }
