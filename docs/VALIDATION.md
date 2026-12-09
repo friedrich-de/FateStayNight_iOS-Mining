@@ -184,8 +184,9 @@ Simulator the history of build 0.1.9 opens with a swipe and shows its page.
 
 ## Android
 
-State of 9 December 2026: the Android app as it came into `main`, before its first published build. It was tried
-in an Android emulator with the real game. **It has not run on a phone or a tablet yet**, and the code for their
+State of 9 December 2026: the Android app as it came into `main`, its first published build 0.1.16, and the
+fixes after it. It was tried in an Android emulator with the real game: first by hand, then with every scene of the
+game played to its end and pictures of 2,141 places looked at, and by hand again on the published package. **It has not run on a phone or a tablet yet**, and the code for their
 processors (arm64) has not run at all: the emulator runs the x86_64 build.
 
 ### Checked on Android
@@ -238,7 +239,71 @@ the picture of the screen (800x600, and 1280x960 with the high-resolution pictur
 also has the line's voice as AAC (2.5 s, mono, 22,050 Hz). A word that has a card is shown as known. With the
 game's menu open, a tap where the text was is the menu's.
 
-**Two crashes were found in these runs and fixed**: one at the first start (the engine relies on a check that the
+**Every scene of the game, fast-forwarded in the app** ([how](DEVELOPING.md#every-scene-fast-forwarded)): each of
+the 724 scene files opened in a fresh game, with the app's own scripts and switches, in a build for testing of the
+code of 0.1.16, on three copies of that emulator side by side:
+
+| | With the high-resolution pictures | Without them |
+|---|---|---|
+| Into a next scene | 667 | 667 |
+| To the title | 42 | 42 |
+| A staff roll that outlasted the driver's patience; run again with more, each reaches the title | 8 | 8 |
+| Not in the flow chart: the patch's box, as on the Mac | 5 | 5 |
+| Begun elsewhere in the scene's block, the scene itself not reached | 2 | 2 |
+| Crashes, script errors, fatal lines in Android's log | none | none |
+| Time for the 724 scenes | 1 h 38 min | 1 h 22 min |
+
+So every scene of the flow chart runs to a next scene or to the title, with and without the high-resolution
+pictures. The six epilogues and the two scenes that run into them reach the title in two to three minutes, the
+last episode in nine (541 s and 489 s), its staff roll taking five and a half of them. Of the two scenes not reached,
+`セイバールート二日目-09` lies behind an answer the driver never takes: reached by hand with the other answer and read
+at reading speed with the high-resolution pictures, about 190 pages, it is fine. `桜ルート十五日目-16` opens at
+`-17` and goes on to `-20` and `-29`. Four scenes ended in a later scene with the pictures than without, or the other
+way round, and the passes took 109 and 111 choices: the driver looked for the next scene every 0.3 s, and fast-forward
+passed a scene of a few lines in less (the four are followed by scenes of about 500 bytes). It looks at every frame
+now; run again, the four end in that short scene, with no choice, both ways.
+
+**The pictures of those passes**: at the 3rd, 15th, 45th, 120th and 300th place where a scene waits for a click,
+2,141 places, each with and without the high-resolution pictures. All 4,282 were looked at on contact sheets, every
+one that stood out at full size, and the two pictures of each place were compared by program: they show the same
+moment, the largest difference (6.6 of 255) where the text breaks its lines elsewhere. No wrong colours, garbage,
+seams, cut or doubled figures, text outside its window, missing characters or misplaced readings. One fault, only
+while skipping: in `凛ルート十三日目-19` Rin's figure shows for two pages of fast-forward as the black page of the day
+card ("13") before her picture is there; at reading speed she fades in as she should (none of 248 frames recorded
+there shows it). Everything else that stood out is the game's own: Berserker's roar written as black squares, night
+skies in a narrow strip that stays for pages, cut-in panels, a whispered line in a small font, negative and grey
+pictures, letterboxed pages, a figure over the bars.
+
+**At reading speed, on the published package 0.1.16** (the release's file, its SHA-256 and signature checked): the
+app takes 29 MB installed, its data 12 MB, the game folder 6.2 GiB. From the tap on the start button to the game's
+first picture: 1.5 s. The title and its menu, every page of CONFIG, the Load screen with three saves, the
+Relationship screen, the history, three choices, 30 lines read with their readings where they belong, transitions
+caught every 100 ms (no broken frame), a look-up in the mining popup, Home and back, "Exit game" and a second start:
+all as they should be. **The opening film** plays from EXTRA, Movie (its pictures change and its sound plays); a new
+game opens with the chant, not with the film. The font list in CONFIG names the PC's fonts: one Android does not
+have (Tahoma) leaves the game's own face, MS Mincho gives a Mincho face, and the default brings the text back as it
+was.
+
+**The second copy of the auto save** ([AUTOSAVE.md](AUTOSAVE.md#what-comes-back)), in a build for testing: a copy is
+written when a start has read the save, once a minute while reading (none while a page stands for two minutes) and
+when the app leaves the screen (save and copy within about 40 ms, the same bytes). The emulator cut off hard three
+times while pages were turned: each time the save came back unreadable, 86,016 bytes long, and the game went on from
+the copy, 20, 41 and 24 seconds of reading earlier, with no message on the screen. A save of zeros, an empty save,
+one cut to half its length and one whose header claims sizes beyond reason: the game goes on from the copy at its
+page. Both files unreadable: the game starts from the beginning, and saves and copies are written again. No hitch in
+the picture when a copy is written.
+
+**A save cut short crashed the game at every start**, found while checking the copy: the engine read as many bytes
+as the save's header named, past the end of a shorter file, and the patch's scripts read every save while the game
+starts. A new game crashed too, so the player could not get back into the game until the file was removed. Fixed in
+`engine/patches/krkr2.patch` ([DEVELOPING.md](DEVELOPING.md#what-the-patches-to-the-engine-change)) and checked in a
+build for testing: the auto save cut to half goes on from the copy, on the page it was left at, and with "Auto save
+and continue" off a new game starts; a save of the game's own cut to half shows on the Load screen with the game's
+mark for a save that cannot be loaded, and loading it does nothing; the game's system file cut to half is read from
+its backup. Eleven scenes of the pass and the four above, run again with this build, end as before. The iPhone app
+has the same engine code; it was built, not run, with this change.
+
+**Two crashes were found in the first runs and fixed**: one at the first start (the engine relies on a check that the
 compiler removed at its highest optimisation level; the Android build keeps the check now) and one at "Exit game"
 (a picture freed after the game had ended, see [DEVELOPING.md](DEVELOPING.md#what-the-patches-to-the-engine-change)).
 No other crash and no "not responding" came up.
@@ -254,7 +319,9 @@ The emulator's processor is a PC's, so a phone's numbers will differ:
 | Putting a changed picture on the screen | 0.7 to 1.1 ms | 1.4 to 5.3 ms |
 
 **Memory**: with the high-resolution pictures the app took 266 MB shortly after a game's start and 444 MB after
-the long run above, in a run of the app that had started several games.
+the long run above, in a run of the app that had started several games. Back at the launcher, after games of a
+minute each with the high-resolution pictures: 50 MB at a fresh start, 226, 312 and 398 MB after one, two and three
+games (below, under the known limits).
 
 **The key of the published builds**: a release package signed with it passes `apksigner verify`.
 
@@ -265,8 +332,10 @@ the long run above, in a run of the app that had started several games.
 * **Android versions other than 15.** The app is built for Android 8.0 and later; older versions hide the system's
   bars and read the screen's cutout through other calls, which never ran.
 * **A message box of the engine** (an error of the game's scripts, say), which the app shows as an Android dialog.
-  None came up; the question at "Exit game" is drawn by the game.
-* **The opening films**, as on the iPhone.
+  None came up while a game ran, in all the scenes; the question at "Exit game" is drawn by the game. Messages
+  during the game's start are only logged (below, the system file).
+* **The opening films started by the story** at reading speed (the film from EXTRA plays).
+* **A Tiger Dojo, a night fight and a staff roll at reading speed** by hand: their pictures in the passes are fine.
 * **The real game folder through the import**, 5 GB from Downloads, a memory card or a USB stick, and the copy
   with a cable (the files went in with `adb`).
 * **AnkiDroid in this app**, a dictionary from a file, a game controller, a mouse. The code for them is the
@@ -275,12 +344,20 @@ the long run above, in a run of the app that had started several games.
 
 ### Known limits on Android
 
-* **A game that ended leaves about 80 MB behind** for as long as the app runs: back at the launcher the app took
-  161 MB after one game, 240 MB after two and 323 MB after three, where a fresh start takes 48 MB. Android frees
-  it when the app is closed (swiped away from the list of recent apps) or ended in the background. What holds
-  the memory was not looked into, nor whether the iPhone app does the same.
-* **An auto save can be lost when the device loses power** while or just after it is written: the emulator, cut
-  off that way, came back with a save that could not be read, and the game did not go on from it. The player's own
-  saves in the game's menu are written the same way, as on the PC.
+* **A game that ended leaves about 85 MB behind** for as long as the app runs: back at the launcher the app took
+  226 MB after one game, 312 MB after two and 398 MB after three, where a fresh start takes 50 MB (with the
+  high-resolution pictures). The app hands freed memory back to the system when a game ends and logs what the
+  native side still holds: 128, 210 and 297 MB, so the memory is in use, not only kept for later; the number of
+  threads does not grow. Android frees it when the app is closed (swiped away from the list of recent apps) or
+  ended in the background. What holds it was not looked into, nor whether the iPhone app does the same.
+* **A power cut can cost the last minute of reading**: a save written as the device loses power can come back
+  unreadable, and the game then goes on from the copy kept beside it (above). The player's own saves in the game's
+  menu have no copy, as on the PC; one that is cut short shows as a save that cannot be loaded.
+* **While skipping**, `凛ルート十三日目-19` shows the day card's black page in Rin's place for a moment (above).
+* **No flow chart in the app.** The patch's menus for phones have none (System.osName is "iPhone OS" on Android
+  too), and on the PC the flow chart is a PDF beside the game, not in it.
+* **The game's system file and its backup both unreadable** (`datasu.ksd`, `datasu.ksd.bak`, which the game writes
+  one after the other): the game says so only in the log and stays black; it has removed both files by then, and
+  the next start begins with the settings reset.
 * The engine draws the picture on the processor, not on the graphics chip as on the iPhone.
 * A second game folder beside the first is not offered for choice: the launcher takes the first by name.

@@ -33,9 +33,10 @@ from there, or turn the switch off for a start at the title.
 **A second copy.** The game writes a save over the one before it, and a device that loses power in that moment can
 come back with a save that cannot be read. So the app keeps a copy of the auto save beside it,
 `data1200.ksd.kept`: after a start has gone on from the save, when the app leaves the screen, and once a minute
-while reading. A start that cannot read the save (the game says so in a message of its own) puts the copy in its
-place and goes on from there, which is at most a minute of reading earlier. When neither can be read, the game
-starts at its title.
+while reading. A start that cannot read the save puts the copy in its place and goes on from there, which is at
+most a minute of reading earlier; nothing on the screen says so, the app's log does. When neither can be read, the
+game starts at its title. (A save cut short, as a power cut can leave one, crashed the engine at every start until
+the fix in `engine/patches/krkr2.patch`; it is now a save that cannot be read like any other.)
 
 The save is the same with and without the patch's high-resolution pictures: one written with them is read without
 them, and the other way round.

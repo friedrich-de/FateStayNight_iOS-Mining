@@ -242,6 +242,10 @@ crash, a fault of the hook as the hook's note.
   side by side. The app has to be a build for testing (`./gradlew :app:assembleDebug`, the same native code as the
   published build): only that takes a driver, through `ore_probe` of `app/Sources/Native/api/ore_api.h`. Several
   emulators can share a list (`--worker`, `--workers`), and a pass that was stopped goes on where it was.
+  On a PC's emulator a scene takes 17 to 22 s; three read-only copies of one AVD side by side (`emulator -avd
+  NAME -read-only -port N`, the app installed on the AVD first) run a pass in an hour and a half. The staff rolls
+  outlast the default patience: run the epilogues again with `--stalls 900 --seconds 700`, and the last episode
+  with more than that (its staff roll alone takes five and a half minutes).
 
 Five of the 724 files are not in the flow chart and cannot be opened this way
 (`セイバールート五日目-01.ks`, `セイバールート六日目-02.ks`, `セイバールート十四日目-01.ks`, `凛ルート十四日目-30.ks`,
