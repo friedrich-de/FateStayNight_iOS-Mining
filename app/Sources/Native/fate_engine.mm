@@ -377,10 +377,16 @@ void save_place(OreEngine &e) {
 void take_picture(OreEngine &e) {
 	shiorikrkr_frame_t frame = {};
 	if (!shiorikrkr_frame(&frame) || !frame.pixels || frame.width <= 0 || frame.height <= 0) return;
+	const bool as_is = frame.format == SHIORIKRKR_FRAME_BGRA && frame.pitch == frame.width * 4;
+	// A picture that was copied and has not changed since is not copied again: every step of a
+	// page that stands still, where the engine draws on the CPU (Android).
+	if (!as_is && e.pixels && e.pixels == e.converted.data() && frame.serial == e.serial && frame.width == e.width &&
+	    frame.height == e.height)
+		return;
 	e.width = frame.width;
 	e.height = frame.height;
 	e.serial = frame.serial;
-	if (frame.format == SHIORIKRKR_FRAME_BGRA && frame.pitch == frame.width * 4) {
+	if (as_is) {
 		e.pixels = frame.pixels;
 		return;
 	}
