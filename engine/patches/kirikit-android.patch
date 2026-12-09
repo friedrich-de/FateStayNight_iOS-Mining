@@ -1,0 +1,736 @@
+diff --git a/Engine/CMakeLists.txt b/Engine/CMakeLists.txt
+index ddfedc4..be30b54 100644
+--- a/Engine/CMakeLists.txt
++++ b/Engine/CMakeLists.txt
+@@ -8,7 +8,15 @@
+ # shiorikrkr.h. Built per slice by Scripts/krkr2/build-framework.sh; on macOS it also builds
+ # the harness.
+ cmake_minimum_required(VERSION 3.28)
+-project(ShioriKrkr LANGUAGES C CXX OBJC OBJCXX)
++if(DEFINED ANDROID_ABI OR CMAKE_SYSTEM_NAME STREQUAL "Android")
++    # Android (the NDK's toolchain file is read by project(), so the ABI given on the command
++    # line tells it here): the Objective-C++ files of the environment are built as C++ (their Apple parts
++    # are behind __APPLE__), the Metal compositor is left out, and the libraries come from
++    # SHIORIKRKR_ANDROID_DEPS (a folder with include/ and lib/) instead of vcpkg.
++    project(ShioriKrkr LANGUAGES C CXX)
++else()
++    project(ShioriKrkr LANGUAGES C CXX OBJC OBJCXX)
++endif()
+ 
+ set(CMAKE_C_STANDARD 17)
+ set(CMAKE_CXX_STANDARD 17)
+@@ -28,6 +36,10 @@ set(HERE "${CMAKE_CURRENT_SOURCE_DIR}")
+ 
+ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     set(IOS TRUE)
++elseif(CMAKE_SYSTEM_NAME STREQUAL "Android")
++    set(ANDROID TRUE)
++    set(SHIORIKRKR_ANDROID_DEPS "" CACHE PATH "The libraries for this ABI: include/ and lib/")
++    set(SHIORIKRKR_ANDROID_SOURCES "" CACHE STRING "Sources that stand in for Apple-only ones on Android")
+ else()
+     set(MACOS TRUE)
+ endif()
+@@ -161,6 +173,15 @@ file(GLOB SHIORI_ENVIRON_SOURCES CONFIGURE_DEPENDS "${HERE}/environ/*.cpp" "${HE
+ 
+ set(SHIORI_SOURCES "${HERE}/shiorikrkr_host.mm" "${HERE}/cx_decrypt.cpp" "${HERE}/shiori_hx.cpp" "${HERE}/shiori_hx_link.cpp" "${HERE}/nekoworks.cpp" "${HERE}/cursor_decode.mm"
+     "${HERE}/render/shiori_metal_render.mm" "${HERE}/render/shiori_layer_gpu.cpp" "${HERE}/shiorikrkr_movie.cpp")
++if(ANDROID)
++    list(REMOVE_ITEM SHIORI_SOURCES "${HERE}/render/shiori_metal_render.mm")
++    list(APPEND SHIORI_SOURCES ${SHIORIKRKR_ANDROID_SOURCES})
++    # The phase vocoder's two helpers as its header declares them. Apple's linker drops the
++    # unused vocoder before it looks for them; Android's wants every name answered.
++    list(APPEND SOUND_SOURCES "${CORE}/sound/MathAlgorithms.cpp")
++    # They lie outside this folder and name its headers as the sources here do.
++    set_source_files_properties(${SHIORIKRKR_ANDROID_SOURCES} PROPERTIES INCLUDE_DIRECTORIES "${HERE}")
++endif()
+ set(SOURCES ${SHIORI_SOURCES} ${PARSERS} "${GEN}/tjsDateWordMap.inc" ${TJS2_SOURCES} ${BASE_SOURCES} ${VISUAL_SOURCES}
+     ${SOUND_SOURCES} ${UTILS_SOURCES} ${OTHER_CORE_SOURCES} ${SHIORI_ENVIRON_SOURCES}
+     ${KRKR2_PLUGIN_SOURCES} ${PLUGIN_SOURCES} "${HERE}/getlangname.cpp" "${HERE}/plugins/shiori_steam.cpp" "${HERE}/plugins/shiori_gamepad.cpp" "${HERE}/plugins/shiori_wavefilters.cpp" "${HERE}/plugins/shiori_kztouch.cpp" "${HERE}/plugins/shiori_windows_standins.cpp" "${HERE}/shiori_plugin_links.cpp"
+@@ -177,7 +198,14 @@ set_target_properties(ShioriKrkr PROPERTIES OUTPUT_NAME ShioriKrkr)
+ 
+ target_compile_definitions(ShioriKrkr PRIVATE NDEBUG=1 TJS_TEXT_OUT_CRLF __STDC_CONSTANT_MACROS
+     USE_UNICODE_FSTRING SHIORIKRKR=1)
+-if(IOS)
++if(ANDROID)
++    # A Mac's file system takes a header's name in any case; a name written unlike its file
++    # gets a header here that leads to the file a Mac finds.
++    file(WRITE "${GEN}/case/LayerExBase.hpp" "#include \"layerExBase.hpp\"\n")
++    target_include_directories(ShioriKrkr PRIVATE "${GEN}/case")
++    # spdlog is the compiled library with fmt outside it, as vcpkg's targets say on Apple.
++    target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_ANDROID=1 SPDLOG_COMPILED_LIB SPDLOG_FMT_EXTERNAL)
++elseif(IOS)
+     target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_IOS=1)
+ else()
+     target_compile_definitions(ShioriKrkr PRIVATE SHIORIKRKR_MACOS=1 MACOS=1)
+@@ -187,8 +215,14 @@ endif()
+ set_property(SOURCE ${PARSERS} ${TJS2_SOURCES} ${BASE_SOURCES} ${VISUAL_SOURCES} ${SOUND_SOURCES}
+     ${UTILS_SOURCES} ${OTHER_CORE_SOURCES} ${KRKR2_PLUGIN_SOURCES} ${PLUGIN_SOURCES}
+     APPEND PROPERTY COMPILE_OPTIONS -w)
++if(ANDROID)
++    set(OBJCXX_AS_CXX ${SHIORI_ENVIRON_SOURCES} "${HERE}/shiorikrkr_host.mm" "${HERE}/cursor_decode.mm")
++    list(FILTER OBJCXX_AS_CXX INCLUDE REGEX "[.]mm$")
++    set_source_files_properties(${OBJCXX_AS_CXX} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xc++")
++else()
+ set_source_files_properties(${SHIORI_ENVIRON_SOURCES} "${HERE}/shiorikrkr_host.mm" "${HERE}/cursor_decode.mm"
+     "${HERE}/render/shiori_metal_render.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
++endif()
+ 
+ target_include_directories(ShioriKrkr PRIVATE
+     "${HERE}/compat" "${HERE}/compat/plugins"
+@@ -207,6 +241,35 @@ target_include_directories(ShioriKrkr SYSTEM PRIVATE
+     "${CORE}/plugin" "${CORE}/extension"
+     "${KRKR2}/plugins")
+ 
++if(ANDROID)
++    # The libraries engine/android/deps.sh built, as static archives, in an order the linker
++    # takes in one pass.
++    set(DEPS "${SHIORIKRKR_ANDROID_DEPS}")
++    target_include_directories(ShioriKrkr SYSTEM PRIVATE "${DEPS}/include" "${DEPS}/include/freetype2"
++        "${DEPS}/include/opus" "${DEPS}/include/uchardet" "${DEPS}/include/plutovg")
++    file(STRINGS "${DEPS}/ffmpeg-libs.txt" FFMPEG_LIBS)
++    list(TRANSFORM FFMPEG_LIBS PREPEND "${DEPS}/lib/")
++    set(DEP_LIBS freetype png16 turbojpeg jpeg vorbisenc vorbisfile vorbis ogg webpdemux webpdecoder webp sharpyuv
++        onig opusfile opus spdlog fmt lz4 uchardet xxhash plutovg z)
++    set(DEP_FILES)
++    foreach(name ${DEP_LIBS})
++        if(EXISTS "${DEPS}/lib/lib${name}.a")
++            list(APPEND DEP_FILES "${DEPS}/lib/lib${name}.a")
++        endif()
++    endforeach()
++    target_link_libraries(ShioriKrkr PRIVATE "-Wl,--start-group" ${FFMPEG_LIBS} ${DEP_FILES} "-Wl,--end-group"
++        aaudio android log m)
++    # Only the C interface leaves the library, and its pages fit devices with 16 KB pages.
++    set(VERSION_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/shiorikrkr.map")
++    file(WRITE "${VERSION_SCRIPT}" "{ global: shiorikrkr_*; local: *; };\n")
++    target_link_options(ShioriKrkr PRIVATE "LINKER:--version-script=${VERSION_SCRIPT}" "LINKER:--gc-sections"
++        "LINKER:-z,max-page-size=16384" "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
++    # krkr2's strings are asked for their length through a null pointer (tTJSVariantString's
++    # "if(!this)"): the compiler must keep those checks, which it otherwise drops as impossible.
++    target_compile_options(ShioriKrkr PRIVATE -ffunction-sections -fdata-sections -fno-delete-null-pointer-checks)
++    return()
++endif()
++
+ find_package(PNG REQUIRED)
+ find_package(Freetype REQUIRED)
+ find_package(JPEG REQUIRED)
+diff --git a/Engine/compat/boost/locale.hpp b/Engine/compat/boost/locale.hpp
+index 6312dd4..bf6429d 100644
+--- a/Engine/compat/boost/locale.hpp
++++ b/Engine/compat/boost/locale.hpp
+@@ -7,7 +7,9 @@
+ // charset conversion goes through the system's iconv.
+ #pragma once
+ 
++#ifndef __ANDROID__
+ #include <iconv.h>
++#endif
+ #include <cstdint>
+ #include <cstring>
+ #include <string>
+@@ -107,6 +109,43 @@ inline std::basic_string<To> utf_to_utf(const std::basic_string<From> &text, met
+     return utf_to_utf<To>(text.data(), text.data() + text.size(), how);
+ }
+ 
++#ifdef __ANDROID__
++// Android's C library converts no Shift-JIS (and has iconv only from API 28): Shift-JIS and
++// CP932 go through krkr2's own table (utils/encoding/jis2unicode.c), the one its TJS uses.
++extern "C" int sjis_mbtowc(unsigned short *wc, const unsigned char *s);
++
++namespace shiori_detail {
++inline bool is_sjis(const std::string &charset) {
++    std::string name;
++    for (char c : charset) name += char(c >= 'a' && c <= 'z' ? c - 32 : c);
++    return name == "SHIFT_JIS" || name == "SHIFT-JIS" || name == "SJIS" || name == "CP932" || name == "MS932" ||
++           name == "WINDOWS-31J" || name == "CSSHIFTJIS" || name == "MS_KANJI";
++}
++} // namespace shiori_detail
++
++// Text in a named charset to UTF: Shift-JIS by the table, anything else as UTF-8 (what the
++// iconv version does with a charset iconv does not know).
++template <typename To>
++inline std::basic_string<To> to_utf(const char *begin, const char *end, const std::string &charset,
++                                    method_type = default_method) {
++    if (!shiori_detail::is_sjis(charset)) return utf_to_utf<To>(begin, end);
++    std::basic_string<To> out;
++    const unsigned char *p = reinterpret_cast<const unsigned char *>(begin);
++    const unsigned char *e = reinterpret_cast<const unsigned char *>(end);
++    while (p < e) {
++        unsigned char pair[2] = {p[0], p + 1 < e ? p[1] : (unsigned char)0};
++        unsigned short wc = 0;
++        const int used = sjis_mbtowc(&wc, pair);
++        if (used <= 0 || p + used > e) {
++            ++p; // a byte that can't be converted is skipped, as with iconv
++            continue;
++        }
++        shiori_detail::encode(out, char32_t(wc));
++        p += used;
++    }
++    return out;
++}
++#else
+ // Text in a named charset (as iconv names it: "cp932", "GBK" ...) to UTF.
+ template <typename To>
+ inline std::basic_string<To> to_utf(const char *begin, const char *end, const std::string &charset,
+@@ -136,6 +175,7 @@ inline std::basic_string<To> to_utf(const char *begin, const char *end, const st
+     }
+     return out;
+ }
++#endif
+ 
+ template <typename To>
+ inline std::basic_string<To> to_utf(const std::string &text, const std::string &charset,
+diff --git a/Engine/cursor_decode.mm b/Engine/cursor_decode.mm
+index 5ad54ab..0f5ac92 100644
+--- a/Engine/cursor_decode.mm
++++ b/Engine/cursor_decode.mm
+@@ -7,8 +7,10 @@
+ #include <algorithm>
+ #include <cstring>
+ 
++#ifdef __APPLE__
+ #import <CoreGraphics/CoreGraphics.h>
+ #import <ImageIO/ImageIO.h>
++#endif
+ 
+ namespace shiorikrkr {
+ 
+@@ -17,6 +19,7 @@ namespace {
+ uint16_t u16(const uint8_t *p) { return uint16_t(p[0] | p[1] << 8); }
+ uint32_t u32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
+ 
++#ifdef __APPLE__
+ bool decodePNG(const uint8_t *data, size_t size, DecodedCursor &out) {
+     CFDataRef cfData = CFDataCreate(nullptr, data, CFIndex(size));
+     CGImageSourceRef source = cfData ? CGImageSourceCreateWithData(cfData, nullptr) : nullptr;
+@@ -55,6 +58,10 @@ bool decodePNG(const uint8_t *data, size_t size, DecodedCursor &out) {
+     if (cfData) CFRelease(cfData);
+     return ok;
+ }
++#else
++// Android shows no pointer: a cursor's PNG entries are not decoded there.
++bool decodePNG(const uint8_t *, size_t, DecodedCursor &) { return false; }
++#endif
+ 
+ bool decodeDIB(const uint8_t *data, size_t size, DecodedCursor &out) {
+     if (size < 40 || u32(data) < 40) return false;
+diff --git a/Engine/environ/shiori_audio.mm b/Engine/environ/shiori_audio.mm
+index 0cd65b8..e6aa1e5 100644
+--- a/Engine/environ/shiori_audio.mm
++++ b/Engine/environ/shiori_audio.mm
+@@ -13,11 +13,19 @@
+ #include "WaveMixer.h"
+ #include "DebugIntf.h"
+ 
++#ifdef __ANDROID__
++// Android: the same mixer, its output an AAudio stream (float stereo at the device's rate).
++#include <aaudio/AAudio.h>
++#include <chrono>
++#include <string>
++#include <thread>
++#else
+ #import <AudioToolbox/AudioToolbox.h>
+ #import <Foundation/Foundation.h>
+ #if TARGET_OS_IPHONE
+ #import <AVFoundation/AVFoundation.h>
+ #endif
++#endif
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -229,6 +237,19 @@ public:
+         return open();
+     }
+ 
++#ifdef __ANDROID__
++    void suspend(bool suspended) {
++        std::lock_guard<std::recursive_mutex> unit(UnitLock);
++        Suspended = suspended;
++        if (!Unit) return;
++        if (suspended && Running) {
++            AAudioStream_requestPause(Unit);
++            Running = false;
++        } else if (!suspended && !Running) {
++            resume("the app came back");
++        }
++    }
++#else
+     void suspend(bool suspended) {
+         std::lock_guard<std::recursive_mutex> unit(UnitLock);
+         Suspended = suspended;
+@@ -240,6 +261,7 @@ public:
+             resume("the app came back");
+         }
+     }
++#endif
+ 
+     void shutdown() {
+         std::lock_guard<std::recursive_mutex> unit(UnitLock);
+@@ -262,6 +284,115 @@ public:
+         else shiori::log(std::string("ShioriKrkr: audio output couldn't restart (") + why + ")");
+     }
+ 
++#ifdef __ANDROID__
++    void resume(const char *why) {
++        std::lock_guard<std::recursive_mutex> unit(UnitLock);
++        if (!Wanted || Suspended) return;
++        if (Unit && !Running) Running = AAudioStream_requestStart(Unit) == AAUDIO_OK;
++        if (!Unit || !Running) restart(why);
++    }
++
++    double deviceRate() {
++        std::lock_guard<std::recursive_mutex> unit(UnitLock);
++        return Unit ? double(AAudioStream_getSampleRate(Unit)) : 0;
++    }
++    double rate() const { return Rate; }
++    bool running() const { return Running; }
++
++private:
++    bool open() {
++        if (Unit) return true;
++        AAudioStreamBuilder *builder = nullptr;
++        if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return false;
++        AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
++        AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT);
++        AAudioStreamBuilder_setChannelCount(builder, 2);
++        AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
++        AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_NONE);
++        // Usage and content type can be named from Android 9 only; the defaults (media, music) fit.
++        AAudioStreamBuilder_setDataCallback(builder, render, this);
++        AAudioStreamBuilder_setErrorCallback(builder, failed, this);
++        const aaudio_result_t made = AAudioStreamBuilder_openStream(builder, &Unit);
++        AAudioStreamBuilder_delete(builder);
++        if (made != AAUDIO_OK || !Unit) {
++            Unit = nullptr;
++            shiori::log(std::string("ShioriKrkr: audio output couldn't open: ") + AAudio_convertResultToText(made));
++            return false;
++        }
++        const int32_t rate = AAudioStream_getSampleRate(Unit);
++        Rate = rate > 0 ? double(rate) : 48000.0;
++        // Two bursts of buffer, and no less than 40 ms: soon enough for a voice to start with
++        // its line, and room for a moment in which the processor is busy with the picture.
++        const int32_t wanted = std::max(AAudioStream_getFramesPerBurst(Unit) * 2, int32_t(Rate / 25));
++        AAudioStream_setBufferSizeInFrames(Unit, std::min(wanted, AAudioStream_getBufferCapacityInFrames(Unit)));
++        Running = !Suspended && AAudioStream_requestStart(Unit) == AAUDIO_OK;
++        shiori::log("ShioriKrkr: audio out at " + std::to_string(int(Rate)) + " Hz");
++        return Running || Suspended;
++    }
++
++    void close() {
++        if (!Unit) return;
++        // Stopped before it is closed: on older systems a stream closed while its callback
++        // still runs can crash.
++        if (AAudioStream_requestStop(Unit) == AAUDIO_OK) {
++            aaudio_stream_state_t state = AAUDIO_STREAM_STATE_STOPPING;
++            AAudioStream_waitForStateChange(Unit, AAUDIO_STREAM_STATE_STOPPING, &state, 200 * 1000 * 1000LL);
++        }
++        AAudioStream_close(Unit);
++        Unit = nullptr;
++        Running = false;
++    }
++
++    // Nothing to observe: AAudio says when the output went away (headphones pulled, another
++    // device) through the error callback below.
++    void observe() { Observing = true; }
++
++    // The output went away (headphones pulled, another device; most systems say
++    // "disconnected", some name another error): the stream is made again, from another
++    // thread (AAudio does not allow it in its own callback), after a moment for the system
++    // to settle on the new output.
++    static void failed(AAudioStream *, void *context, aaudio_result_t error) {
++        auto *self = static_cast<Mixer *>(context);
++        const std::string why = std::string("the output changed: ") + AAudio_convertResultToText(error);
++        std::thread([self, why] {
++            std::this_thread::sleep_for(std::chrono::milliseconds(100));
++            self->restart(why.c_str());
++        }).detach();
++    }
++
++    static aaudio_data_callback_result_t render(AAudioStream *, void *context, void *data, int32_t frames) {
++        auto *self = static_cast<Mixer *>(context);
++        self->Renders.fetch_add(1, std::memory_order_relaxed);
++        self->mixInto(static_cast<float *>(data), frames);
++        return AAUDIO_CALLBACK_RESULT_CONTINUE;
++    }
++
++    void mixInto(float *out, int32_t frames) {
++        memset(out, 0, size_t(frames) * 8);
++        std::lock_guard<std::mutex> lock(Lock);
++        for (Stream *s : Streams) s->mix(out, int(frames), Rate.load());
++        // Soft limit so stacked voices never wrap.
++        for (int32_t i = 0; i < frames * 2; ++i) {
++            const float v = out[i];
++            if (v > 1.0f || v < -1.0f) out[i] = std::tanh(v);
++        }
++    }
++
++public:
++    bool started() const { return Unit != nullptr; }
++
++    void add(Stream *s) {
++        std::lock_guard<std::mutex> lock(Lock);
++        Streams.push_back(s);
++    }
++    void remove(Stream *s) {
++        std::lock_guard<std::mutex> lock(Lock);
++        Streams.erase(std::remove(Streams.begin(), Streams.end(), s), Streams.end());
++    }
++
++private:
++    AAudioStream *Unit = nullptr;
++#else
+     // An interruption ended or the app came back: the same unit starts again (made again
+     // when that fails).
+     void resume(const char *why) {
+@@ -431,6 +562,7 @@ private:
+     }
+ 
+     AudioComponentInstance Unit = nullptr;
++#endif
+     std::atomic<double> Rate{48000.0};
+     std::atomic<bool> Running{false};
+     bool Wanted = false, Suspended = false, Observing = false;
+diff --git a/Engine/environ/shiori_environ.h b/Engine/environ/shiori_environ.h
+index 1c9c00c..06dd2e6 100644
+--- a/Engine/environ/shiori_environ.h
++++ b/Engine/environ/shiori_environ.h
+@@ -30,6 +30,8 @@ struct HostServices {
+     std::string gameRoot;   // the folder the engine opens, ends with '/'
+     std::string exeName;    // the PC executable's name, never opened
+     std::string dataPath;   // where the engine may write its own files (ends with '/')
++    // Android: runs one of the host's frames while a modal window waits (shiori_window.mm).
++    std::function<void()> modalPump;
+ };
+ HostServices &host();
+ void log(const std::string &line);
+diff --git a/Engine/environ/shiori_platform.mm b/Engine/environ/shiori_platform.mm
+index a436f6f..6c5e3dd 100644
+--- a/Engine/environ/shiori_platform.mm
++++ b/Engine/environ/shiori_platform.mm
+@@ -18,12 +18,19 @@
+ #include "TVPScreen.h"
+ #include "GraphicsLoaderIntf.h"
+ 
++#ifdef __APPLE__
+ #import <Foundation/Foundation.h>
+ #include <mach/mach.h>
+ #if TARGET_OS_IPHONE
+ #include <os/proc.h>
+ #endif
+ #include <sys/sysctl.h>
++#else
++#include <cerrno>
++#include <clocale>
++#include <cstdlib>
++#include <sys/sysinfo.h>
++#endif
+ #include <sys/time.h>
+ #include <unistd.h>
+ #include <utime.h>
+@@ -51,6 +58,7 @@ void shiori::requestExit(int) { exitFlag = true; }
+ void shiori::resetExit() { exitFlag = false; }
+ 
+ // ---- memory ----
++#ifdef __APPLE__
+ void TVPGetMemoryInfo(TVPMemoryInfo &m) {
+     memset(&m, 0, sizeof(m));
+     m.MemTotal = (unsigned long)(NSProcessInfo.processInfo.physicalMemory / 1024);
+@@ -76,6 +84,49 @@ tjs_int TVPGetSelfUsedMemory() {
+     if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+     return tjs_int(info.phys_footprint / (1024 * 1024));
+ }
++#else
++// Linux (Android): the kernel's figures, in MB as krkr2 counts them.
++void TVPGetMemoryInfo(TVPMemoryInfo &m) {
++    memset(&m, 0, sizeof(m));
++    struct sysinfo info = {};
++    if (sysinfo(&info) == 0) m.MemTotal = (unsigned long)(uint64_t(info.totalram) * info.mem_unit / 1024);
++    m.MemFree = (unsigned long)TVPGetSystemFreeMemory() * 1024;
++    m.VirtualTotal = m.MemTotal;
++    m.VirtualUsed = (unsigned long)TVPGetSelfUsedMemory() * 1024;
++}
++
++tjs_int TVPGetSystemFreeMemory() {
++    // MemAvailable: what can be had without swapping.
++    if (FILE *f = fopen("/proc/meminfo", "r")) {
++        char line[128];
++        while (fgets(line, sizeof line, f)) {
++            unsigned long kb = 0;
++            if (sscanf(line, "MemAvailable: %lu kB", &kb) == 1) {
++                fclose(f);
++                return tjs_int(kb / 1024);
++            }
++        }
++        fclose(f);
++    }
++    struct sysinfo info = {};
++    if (sysinfo(&info) != 0) return 1024;
++    return tjs_int(uint64_t(info.freeram) * info.mem_unit / (1024 * 1024));
++}
++
++tjs_int TVPGetSelfUsedMemory() {
++    long pages = 0, resident = 0;
++    if (FILE *f = fopen("/proc/self/statm", "r")) {
++        if (fscanf(f, "%ld %ld", &pages, &resident) != 2) resident = 0;
++        fclose(f);
++    }
++    return tjs_int(uint64_t(resident) * uint64_t(sysconf(_SC_PAGESIZE)) / (1024 * 1024));
++}
++
++// krkr2's font search asks these on Android; the host names its font itself (default.ttf in
++// the game's folder), so there are no other places to look.
++std::vector<ttstr> Android_GetExternalStoragePath() { return {}; }
++ttstr Android_GetInternalStoragePath() { return ttstr(shiori::host().dataPath); }
++#endif
+ 
+ // ---- message boxes ----
+ int TVPShowSimpleMessageBox(const ttstr &text, const ttstr &caption, const std::vector<ttstr> &buttons) {
+@@ -167,8 +218,14 @@ const std::string &TVPGetInternalPreferencePath() {
+ }
+ 
+ std::string TVPGetCurrentLanguage() {
++#ifdef __APPLE__
+     NSString *language = NSLocale.preferredLanguages.firstObject ?: @"en";
+     return std::string(language.UTF8String);
++#else
++    // The host may name the language (SHIORIKRKR_LANGUAGE, e.g. "ja-JP"); English otherwise.
++    const char *lang = getenv("SHIORIKRKR_LANGUAGE");
++    return lang && *lang ? std::string(lang) : std::string("en");
++#endif
+ }
+ 
+ bool TVPDeleteFile(const std::string &filename) { return unlink(filename.c_str()) == 0; }
+@@ -199,9 +256,20 @@ bool TVPCopyFile(const std::string &from, const std::string &to) {
+ bool TVPCreateFolders(const ttstr &folder) {
+     if (folder.IsEmpty()) return true;
+     std::string path = folder.AsStdString();
++#ifdef __APPLE__
+     NSString *ns = [NSString stringWithUTF8String:path.c_str()];
+     if (!ns) return false;
+     return [NSFileManager.defaultManager createDirectoryAtPath:ns withIntermediateDirectories:YES attributes:nil error:nil];
++#else
++    // Every folder on the way, as createDirectoryAtPath:withIntermediateDirectories: does.
++    for (size_t at = 1; at <= path.size(); ++at) {
++        if (at < path.size() && path[at] != '/') continue;
++        const std::string part = path.substr(0, at);
++        if (mkdir(part.c_str(), 0755) != 0 && errno != EEXIST) return false;
++    }
++    struct stat st = {};
++    return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
++#endif
+ }
+ 
+ bool TVPWriteDataToFile(const ttstr &filepath, const void *data, unsigned int len) {
+@@ -224,9 +292,15 @@ bool TVP_stat(const char *name, tTVP_stat &s) {
+     if (::stat(name, &t) != 0) return false;
+     s.st_mode = t.st_mode;
+     s.st_size = t.st_size;
++#ifdef __APPLE__
+     s.st_atime = t.st_atimespec.tv_sec;
+     s.st_mtime = t.st_mtimespec.tv_sec;
+     s.st_ctime = t.st_ctimespec.tv_sec;
++#else
++    s.st_atime = t.st_atim.tv_sec;
++    s.st_mtime = t.st_mtim.tv_sec;
++    s.st_ctime = t.st_ctim.tv_sec;
++#endif
+     return true;
+ }
+ 
+diff --git a/Engine/environ/shiori_window.mm b/Engine/environ/shiori_window.mm
+index 1937896..f36098c 100644
+--- a/Engine/environ/shiori_window.mm
++++ b/Engine/environ/shiori_window.mm
+@@ -21,7 +21,11 @@
+ #include "Random.h"
+ #include "VelocityTracker.h"
+ 
++#ifdef __APPLE__
+ #import <Foundation/Foundation.h>
++#else
++#include <thread>
++#endif
+ #include <algorithm>
+ #include <cmath>
+ 
+@@ -167,9 +171,16 @@ public:
+                 ModalResult = mrCancel;
+                 break;
+             }
++#ifdef __APPLE__
+             @autoreleasepool {
+                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, true);
+             }
++#else
++            // No run loop to turn: the host's pump runs its frame (input, a tick, the picture)
++            // while the modal window stands.
++            if (shiori::host().modalPump) shiori::host().modalPump();
++            else std::this_thread::sleep_for(std::chrono::milliseconds(5));
++#endif
+         }
+         InModal = false;
+     }
+diff --git a/Engine/getlangname.cpp b/Engine/getlangname.cpp
+index 54a6e44..cfb9431 100644
+--- a/Engine/getlangname.cpp
++++ b/Engine/getlangname.cpp
+@@ -13,7 +13,9 @@
+ #include <cstdlib>
+ #include <string>
+ 
++#ifdef __APPLE__
+ #include <CoreFoundation/CoreFoundation.h>
++#endif
+ 
+ #define NCB_MODULE_NAME TJS_W("getLangName.dll")
+ 
+@@ -22,6 +24,7 @@ namespace {
+ std::string currentUILanguage() {
+     if (const char *forced = std::getenv("SHIORI_UI_LANGUAGE"); forced && *forced) return forced;
+     std::string result;
++#ifdef __APPLE__
+     if (CFArrayRef languages = CFLocaleCopyPreferredLanguages()) {
+         if (CFArrayGetCount(languages) > 0) {
+             auto first = static_cast<CFStringRef>(CFArrayGetValueAtIndex(languages, 0));
+@@ -30,6 +33,10 @@ std::string currentUILanguage() {
+         }
+         CFRelease(languages);
+     }
++#else
++    // Android: the language the host named (SHIORIKRKR_LANGUAGE, e.g. "ja-JP"), if any.
++    if (const char *given = std::getenv("SHIORIKRKR_LANGUAGE"); given && *given) result = given;
++#endif
+     auto starts = [&](const char *prefix) { return result.rfind(prefix, 0) == 0; };
+     if (starts("ja")) return "Japanese";
+     if (starts("zh-Hant") || starts("zh-TW") || starts("zh-HK")) return "Chinese (Traditional)";
+diff --git a/Engine/plugins/shiori_steam.cpp b/Engine/plugins/shiori_steam.cpp
+index d6e4db8..cd46fbd 100644
+--- a/Engine/plugins/shiori_steam.cpp
++++ b/Engine/plugins/shiori_steam.cpp
+@@ -17,7 +17,9 @@
+ #include <cstdlib>
+ #include <string>
+ 
++#ifdef __APPLE__
+ #include <CoreFoundation/CoreFoundation.h>
++#endif
+ 
+ #define NCB_MODULE_NAME TJS_W("krkrsteam.dll")
+ 
+@@ -27,6 +29,7 @@ namespace {
+ std::string steamLanguage() {
+     if (const char *forced = std::getenv("SHIORI_STEAM_LANGUAGE"); forced && *forced) return forced;
+     std::string tag;
++#ifdef __APPLE__
+     if (CFArrayRef languages = CFLocaleCopyPreferredLanguages()) {
+         if (CFArrayGetCount(languages) > 0) {
+             auto first = static_cast<CFStringRef>(CFArrayGetValueAtIndex(languages, 0));
+@@ -35,6 +38,10 @@ std::string steamLanguage() {
+         }
+         CFRelease(languages);
+     }
++#else
++    // Android: the language the host named (SHIORIKRKR_LANGUAGE, e.g. "ja-JP"), if any.
++    if (const char *given = std::getenv("SHIORIKRKR_LANGUAGE"); given && *given) tag = given;
++#endif
+     auto starts = [&](const char *prefix) { return tag.rfind(prefix, 0) == 0; };
+     if (starts("ja")) return "japanese";
+     if (starts("zh-Hant") || starts("zh-TW") || starts("zh-HK")) return "tchinese";
+diff --git a/Engine/shiorikrkr_host.mm b/Engine/shiorikrkr_host.mm
+index e7c0b0a..2d29037 100644
+--- a/Engine/shiorikrkr_host.mm
++++ b/Engine/shiorikrkr_host.mm
+@@ -49,7 +49,11 @@
+ #include <unistd.h>
+ #include <vector>
+ 
++#ifdef __APPLE__
+ #import <Foundation/Foundation.h>
++#else
++#include <sys/stat.h>
++#endif
+ 
+ #define SHIORIKRKR_EXPORT extern "C" __attribute__((visibility("default")))
+ 
+@@ -344,16 +348,33 @@ SHIORIKRKR_EXPORT int shiorikrkr_start(const shiorikrkr_config_t *config) {
+     };
+     services.gameRoot = root;
+     services.exeName = config->exe_name ? config->exe_name : "game.exe";
++#ifdef __APPLE__
+     NSString *temp = [NSTemporaryDirectory() stringByAppendingPathComponent:@"ShioriKrkr"];
+     [NSFileManager.defaultManager createDirectoryAtPath:temp withIntermediateDirectories:YES attributes:nil error:nil];
+     services.dataPath = std::string(temp.UTF8String) + "/";
++#else
++    // The app's cache folder when it named one in TMPDIR, else a folder beside the game's.
++    {
++        const char *tmp = getenv("TMPDIR");
++        std::string temp = tmp && *tmp ? std::string(tmp) : root + "../.temp";
++        if (!temp.empty() && temp.back() != '/') temp += '/';
++        temp += "ShioriKrkr";
++        mkdir(temp.c_str(), 0700);
++        services.dataPath = temp + "/";
++    }
++#endif
+     shiori::cursorChanged = cursorChanged;
+ 
+     // Options: "-key=value" become engine settings (renderer, default_font ...).
+     shiori::clearConfigValues();
+     // Shiori's Metal compositor; SHIORIKRKR_RENDERER=software for krkr2's own (comparisons).
++    // Android has no Metal: krkr2's own software renderer there.
+     const char *renderer = getenv("SHIORIKRKR_RENDERER");
++#ifdef __ANDROID__
++    shiori::setConfigValue("renderer", renderer && *renderer ? renderer : "software");
++#else
+     shiori::setConfigValue("renderer", renderer && *renderer ? renderer : "metal");
++#endif
+     for (uint32_t i = 0; i < config->argument_count; ++i) {
+         if (!config->arguments || !config->arguments[i]) continue;
+         std::string option = config->arguments[i];
+@@ -814,6 +835,13 @@ SHIORIKRKR_EXPORT int shiorikrkr_decode_sound(const char *storage, int16_t **sam
+ 
+ SHIORIKRKR_EXPORT void shiorikrkr_free(void *given) { std::free(given); }
+ 
++SHIORIKRKR_EXPORT void shiorikrkr_suspend_audio(int32_t suspended) { shiori::audioSuspend(suspended != 0); }
++
++SHIORIKRKR_EXPORT void shiorikrkr_set_modal_pump(void (*pump)(void *context), void *context) {
++    if (pump) shiori::host().modalPump = [pump, context] { pump(context); };
++    else shiori::host().modalPump = nullptr;
++}
++
+ SHIORIKRKR_EXPORT int shiorikrkr_capture(const char *path) {
+     if (!path) return 1;
+     // The primary layer piled with everything over it, copied into a scratch layer and saved.
+diff --git a/Scripts/krkr2/fetch.sh b/Scripts/krkr2/fetch.sh
+index 5c0adcb..1a00149 100755
+--- a/Scripts/krkr2/fetch.sh
++++ b/Scripts/krkr2/fetch.sh
+@@ -63,6 +63,9 @@ wamsoft/layerExRaster a4c9be0c7510cca552e27c0c3e931b2eaee399af
+ wamsoft/shrinkCopy 007fbba3b3531b476d6b97e7ee80553868f31b2d
+ PINS
+ 
++# Android: the libraries come from the app's own script (engine/android/deps.sh), not vcpkg.
++[ -z "${KIRIKIT_NO_VCPKG:-}" ] || exit 0
++
+ if [ ! -x "$VENDOR/vcpkg/vcpkg" ]; then
+     [ -d "$VENDOR/vcpkg/.git" ] || git clone "$VCPKG_URL" "$VENDOR/vcpkg"
+     [ -z "$VCPKG_COMMIT" ] || git -C "$VENDOR/vcpkg" checkout --quiet "$VCPKG_COMMIT"
+diff --git a/Sources/CKiriKit/include/shiorikrkr.h b/Sources/CKiriKit/include/shiorikrkr.h
+index 6c12eb7..cdcaeb2 100644
+--- a/Sources/CKiriKit/include/shiorikrkr.h
++++ b/Sources/CKiriKit/include/shiorikrkr.h
+@@ -201,6 +201,16 @@ void shiorikrkr_free(void *given);
+ /* Ends the game: the engine's exit handlers, then audio. */
+ void shiorikrkr_stop(void);
+ 
++/* Android only: stops (1) or starts again (0) the engine's sound output, for a host whose
++ * process goes on running while it is not in front. */
++void shiorikrkr_suspend_audio(int32_t suspended);
++
++/* Android only: while the game waits in a modal window of its own (Window.showModal), the
++ * engine calls pump(context) over and over on the engine's thread. The host runs one of its
++ * frames there: the input it holds, shiorikrkr_tick, the picture. Without a pump the modal
++ * window waits for input that never comes. */
++void shiorikrkr_set_modal_pump(void (*pump)(void *context), void *context);
++
+ #ifdef __cplusplus
+ }
+ #endif

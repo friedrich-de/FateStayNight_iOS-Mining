@@ -3,6 +3,9 @@
 State of 5 December 2026, pre-release 0.1 (build 0.1.9). The game is the Japanese game of the Ultimate Edition patch
 v1.1.5 (the eleven archives the README names), from a player's own copy.
 
+The sections below are about the engine, the scripts and the iPhone and iPad app. The Android app, which was added
+on 9 December 2026, has [a section of its own](#android) at the end.
+
 ## Checked
 
 **Without game files** (every build on GitHub runs these):
@@ -178,3 +181,106 @@ Simulator the history of build 0.1.9 opens with a swipe and shows its page.
 * Build 0.1.5 had a first auto save: it saved every five lines, and a save taken while the game stood at its title
   put the title in the place of the reader's page. 0.1.6 saves at every page and never at the title.
 * No sending of lines to a VN Mining Server.
+
+## Android
+
+State of 9 December 2026: the Android app as it came into `main`, before its first published build. It was tried
+in an Android emulator with the real game. **It has not run on a phone or a tablet yet**, and the code for their
+processors (arm64) has not run at all: the emulator runs the x86_64 build.
+
+### Checked on Android
+
+**Without game files** (every build on GitHub): `engine/build.sh android` builds the 17 libraries and the engine for
+`arm64-v8a` and `x86_64`, the app builds, and lint finds nothing (a warning counts as an error). The checks of the
+mining kit run in the iPhone job; the kit's code is the same in both apps.
+
+**With the real game in an Android emulator**: a Pixel 6 profile with Android 15 (API 35, x86_64, 1080x2400, 4
+cores, 4 GB of memory, Android System WebView 124), on a PC, with the emulator's own software graphics and without
+sound output. The game folder, the eleven archives and `patch_hd.xp3`, was copied into the app's folder with `adb`.
+Sound was checked through what Android says about the app's audio stream, not by ear.
+
+* **The launcher** finds the game folder and shows the three switches, the one for the high-resolution pictures
+  when the folder has `patch_hd.xp3`. The button reads "Start game" without an auto save and "Continue" with one.
+* **The first start**, without the high-resolution pictures: the prologue's first line, sharp, the colours right
+  (red and blue are not swapped), the Japanese text and the furigana where they belong. Ten taps read ten lines on.
+* **The controls**: a finger held opens the game's menu and Back closes it; a swipe down opens the history, Back or
+  a swipe up closes it; two fingers held skip for as long as they are held, and so does a held Ctrl key. In the
+  game's settings the music's slider follows a pulled finger both ways. Once, a finger held while a picture faded
+  did nothing.
+* **Sound**: while the game plays, its stream runs at 48 kHz in stereo without a gap. It stops within a millisecond
+  of the app leaving the screen (Home), also while a question of the game is open, and starts again when the app
+  comes back; five quick rounds of leaving and coming back end with the game in front and the stream running.
+* **Auto save and continue**: leaving the app writes the save. After the app was ended from outside, the next start
+  is at the beginning of the saved page within three seconds.
+* **The game's own saves**: Save from the game's menu writes a place, Load loads it after the game's question, and
+  the place is still there after the app was ended and started again.
+* **Exit game**: the game asks in a window it draws itself. Cancel goes on with the game; OK leads back to the
+  launcher, three times in a row in the same run of the app, and "Continue" starts the game again each time.
+* **Android closing the game screen in the background** (the developer option "Don't keep activities"), with the
+  game's question open: the auto save is written and the sound closed; coming back starts the game again from the
+  auto save.
+* **The high-resolution pictures**: the picture is 1280x960 and the text visibly crisper; the slider and a tap on
+  a word work as without them.
+* **A long run**: two minutes of skipping, through the end of the prologue to the title, with the high-resolution
+  pictures. The title shows and its music plays.
+* **The import from a folder**: the system's picker opens, a folder in Downloads is chosen (eleven small files
+  that stand in for the archives, and an English archive beside them, which is left out), and the launcher then
+  finds the game folder.
+* **The icon pressed while the game runs** brings the game to the front, also when the app was first opened
+  another way than by its icon (Android puts a second launcher over the game then, which closes itself).
+
+**Mining in the game**, in that emulator, with the made-up AnkiConnect, audio source and dictionary of
+`tools/mining_page/neighbours.mjs`: the settings connect to the AnkiConnect and find its note type, download the
+dictionary from an address, and the audio source answers. In the game a tap on 稲妻 marks the word and shows the
+dictionary, and the game waits; Back closes the dictionary, and a tap beside the text reads on. The popup's
+loudspeaker plays. "Add" makes a card with the word, its reading and meaning, the line with the word in bold and
+the picture of the screen (800x600, and 1280x960 with the high-resolution pictures). From a voiced line the card
+also has the line's voice as AAC (2.5 s, mono, 22,050 Hz). A word that has a card is shown as known. With the
+game's menu open, a tap where the text was is the menu's.
+
+**Two crashes were found in these runs and fixed**: one at the first start (the engine relies on a check that the
+compiler removed at its highest optimisation level; the Android build keeps the check now) and one at "Exit game"
+(a picture freed after the game had ended, see [DEVELOPING.md](DEVELOPING.md#what-the-patches-to-the-engine-change)).
+No other crash and no "not responding" came up.
+
+**How long a step of the game takes** there (the log's "600 steps" lines; a step has 16.7 ms on a 60 Hz screen).
+The emulator's processor is a PC's, so a phone's numbers will differ:
+
+| | 800x600 | 1280x960 |
+|---|---|---|
+| A page stands still | 0.2 ms | 0.8 ms |
+| Reading on by taps | 0.4 ms, the longest 12 ms | 2.1 ms, the longest 32 ms |
+| Skipping | 13 to 19 ms | 17 ms |
+| Putting a changed picture on the screen | 0.7 to 1.1 ms | 1.4 to 5.3 ms |
+
+**Memory**: with the high-resolution pictures the app took 266 MB shortly after a game's start and 444 MB after
+the long run above, in a run of the app that had started several games.
+
+**The key of the published builds**: a release package signed with it passes `apksigner verify`.
+
+### Not checked yet on Android
+
+* **A phone or a tablet**: the arm64 build, sound by ear, speed on a phone's processor (the engine draws on the
+  processor there too), memory, heat, the battery, a long session, screens with a cutout, tablets, a split screen.
+* **Android versions other than 15.** The app is built for Android 8.0 and later; older versions hide the system's
+  bars and read the screen's cutout through other calls, which never ran.
+* **A message box of the engine** (an error of the game's scripts, say), which the app shows as an Android dialog.
+  None came up; the question at "Exit game" is drawn by the game.
+* **The opening films**, as on the iPhone.
+* **The real game folder through the import**, 5 GB from Downloads, a memory card or a USB stick, and the copy
+  with a cable (the files went in with `adb`).
+* **AnkiDroid in this app**, a dictionary from a file, a game controller, a mouse. The code for them is the
+  Oretsuba port's, where it was checked.
+* **A published build installed over another**: there is none yet.
+
+### Known limits on Android
+
+* **A game that ended leaves about 80 MB behind** for as long as the app runs: back at the launcher the app took
+  161 MB after one game, 240 MB after two and 323 MB after three, where a fresh start takes 48 MB. Android frees
+  it when the app is closed (swiped away from the list of recent apps) or ended in the background. What holds
+  the memory was not looked into, nor whether the iPhone app does the same.
+* **An auto save can be lost when the device loses power** while or just after it is written: the emulator, cut
+  off that way, came back with a save that could not be read, and the game did not go on from it. The player's own
+  saves in the game's menu are written the same way, as on the PC.
+* The engine draws the picture on the processor, not on the graphics chip as on the iPhone.
+* A second game folder beside the first is not offered for choice: the launcher takes the first by name.

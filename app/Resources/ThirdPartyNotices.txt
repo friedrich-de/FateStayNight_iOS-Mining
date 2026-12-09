@@ -11,11 +11,12 @@ keep their own licences. Where a licence's full text is not printed here, it is 
 The engine
 ----------
 
-KiriKit (ShioriKrkr.framework: the KiriKiri engine for iOS)
+KiriKit (ShioriKrkr.framework: the KiriKiri engine for iOS; libShioriKrkr.so in the Android app)
 https://github.com/OWCramer/KiriKit
 SPDX-License-Identifier: MPL-2.0
 Built from the source at the commit engine/build.sh of this application's repository names,
-with the changes in engine/patches/kirikit.patch there, which are under the same licence.
+with the changes in engine/patches/kirikit.patch there and, in the Android app, those in
+engine/patches/kirikit-android.patch and engine/android, all under the same licence.
 Licence: licenses/KiriKit.txt
 
 krkr2 (the KiriKiri 2 / KiriKiri Z core and plug-ins inside KiriKit)
@@ -45,6 +46,8 @@ SPDX-License-Identifier: LGPL-2.1-or-later
 Linked statically, built without GPL, non-free or version 3 parts by the scripts of
 https://github.com/OWCramer/shiori (Scripts/ffmpeg), which engine/build.sh of this application's
 repository runs: with them a changed FFmpeg can be built and linked into the application.
+The Android app's is built with the same parts by engine/android/deps.sh of this application's
+repository, which engine/build.sh android runs, and can be changed and linked in the same way.
 Licence: licenses/FFmpeg.txt
 
 Libraries the engine is linked with: oniguruma, zlib, libpng, libwebp, libjpeg-turbo, libogg,
@@ -83,6 +86,10 @@ https://github.com/bee-san/hoshidicts
 SPDX-License-Identifier: GPL-3.0-or-later
 Copyright (C) 2024-2026 Yomitan Authors; written as data by the Hoshidicts
 Japanese language pack. See mining/SOURCES.md inside the app.
+
+SQLite (the Android app only: the dictionaries are kept in it; Apple's systems bring their own)
+https://www.sqlite.org
+Public domain.
 
 stb_image_write (the picture on a card)
 https://github.com/nothings/stb

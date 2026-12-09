@@ -8,8 +8,8 @@ sound. You set it up in the launcher: where your cards go, the dictionaries, and
 
 In the launcher, under "Mining in the game", press **Set up…**.
 
-1. **Anki.** **Send cards to** chooses where cards go: to an AnkiConnect, or straight into the AnkiMobile app on
-   the same device, which [ANKI_APPS.md](ANKI_APPS.md) describes. For an AnkiConnect, enter its address and, if it
+1. **Anki.** **Send cards to** chooses where cards go: to an AnkiConnect, or straight into the Anki app on the
+   same device (AnkiMobile on iPhone and iPad, AnkiDroid on Android), which [ANKI_APPS.md](ANKI_APPS.md) describes. For an AnkiConnect, enter its address and, if it
    asks for one, its key, then press Connect. That is the AnkiConnect add-on of Anki on your computer
    (`http://192.168.1.20:8765`; the add-on listens to its own computer only until its setting `webBindAddress` is
    `0.0.0.0`), or a server of your own that speaks AnkiConnect. The app is a client of it and nothing of Anki is in
@@ -77,15 +77,18 @@ and the popup says so.
 
 The settings and the dictionaries lie in the app's own folder (`Application Support/Mining`); the dictionaries stay
 out of device backups, since they can be imported again. The AnkiConnect's key and the audio source's address, which
-often holds a key, are kept in the device's Keychain and are not written into the settings.
+often holds a key, are kept in the device's Keychain and are not written into the settings. On Android they lie in
+the app's private folder, and the key and the address are sealed with a key the device's Keystore holds
+([ANDROID.md](ANDROID.md#mining)).
 
 ## For developers
 
 Mining is three parts:
 
 * **The mining kit** ([kit/](../kit)): portable C++ in `kit/src/dict` and `kit/src/mining`, a web page for the popup
-  in `kit/resources/mining/page`, and the Apple side of what the kit asks of its system in `kit/apple` (HTTP, a voice
-  as AAC, the link to AnkiMobile). It is the kit of
+  in `kit/resources/mining/page`, and what the kit asks of its system: the Apple side in `kit/apple` (HTTP, a voice
+  as AAC, the link to AnkiMobile), the Android side in `kit/android` (the same three through the app's Kotlin
+  classes, with AnkiDroid in AnkiMobile's place). It is the kit of
   [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining) (commit `8246254`), whose
   `docs/MINING.md` lists its methods; what was changed here is the game's title on a card, the app's link scheme,
   the prefix of a card's file names, and the voice, which this game hands over as WAV. The folder

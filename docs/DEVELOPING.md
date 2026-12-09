@@ -4,10 +4,11 @@
 
 | Folder | What |
 |---|---|
-| `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`, and the krkr2 core KiriKit fetches, with `engine/patches/krkr2.patch`. Everything it fetches and builds goes to `engine/Vendor` (not in git). |
+| `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`, and the krkr2 core KiriKit fetches, with `engine/patches/krkr2.patch`. For Android, `engine/patches/kirikit-android.patch` on top and `engine/android/` ([the Android build](#the-android-build)). Everything it fetches and builds goes to `engine/Vendor` (not in git). |
 | `kit/` | The mining kit: dictionaries, Anki, the popup's page (see [MINING.md](MINING.md)). |
 | `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode, in that mode the window of a film, which the patch sizes a film through, and [the furigana](#the-furigana)), `fate_mining.tjs` (the script that knows the game's page), `fate_touch.tjs` ([the game's sliders under a finger](#the-sliders-under-a-finger)), `fate_autosave.tjs` (auto save and continue) and `fate_choices.tjs` (a save at every choice; both in [AUTOSAVE.md](AUTOSAVE.md)). |
-| `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. |
+| `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. The layer is shared with the Android app. |
+| `android/` | The Android app: a Gradle project with the Kotlin launcher and game screen, and in `android/app/src/main/cpp` the JNI code around the layer ([ANDROID.md](ANDROID.md)). |
 | `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the starts that check auto save and continue (`tools/autosave`), the driver that checks the save at every choice (`tools/choices`), the popup page's test stage (`tools/mining_page`). |
 
 ### What the patches to the engine change
@@ -34,6 +35,11 @@
   copy, so the game crashed wherever it mirrors a picture: in nine scenes, days 14 and 15 of one route among them.
   The copy now writes to its target and mirrors in place where source and target are the same.
 
+* **A picture freed after the game ended.** The step that ends a game frees the allocator pictures take their
+  memory from, and then the pictures that were put aside to be freed. Those are software pictures in the Android
+  build, which draws on the CPU, and "Exit game" crashed there. The memory is `malloc`'s with or without the
+  allocator, and is now freed as that.
+
 ### The sliders under a finger
 
 The game's sliders are made for a mouse: a knob of 11 by 20 pixels that is pressed and pulled, and a click on the
@@ -59,6 +65,9 @@ the left in vertical text. Two lines are 13 pixels apart and a reading is 12 hig
 The history draws its text and its readings by itself (`drawPage` through the layer's `drawText`): there the script
 wraps both, and lifts what a page draws in a font half as high as its text or smaller.
 
+`engine/patches/kirikit-android.patch`, to KiriKit, for Android alone (the Apple build does not apply it, and
+everything in it is behind `__ANDROID__`, `__APPLE__` or CMake's `ANDROID`): see [the Android build](#the-android-build).
+
 ## Building
 
 On a Mac with Xcode, and `brew install cmake ninja bison xcodegen`:
@@ -75,6 +84,68 @@ For the Simulator:
 xcodebuild -project app/FateStayNight.xcodeproj -scheme FateStayNight -configuration Debug \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build
 ```
+
+For Android, on Linux or a Mac ([ANDROID.md](ANDROID.md#building-from-source) names the tools):
+
+```sh
+engine/build.sh android                   # engine/Vendor/android/<abi>/libShioriKrkr.so, include/, and engine/Vendor/licenses
+(cd android && ./gradlew :app:assembleRelease :app:lintRelease)
+```
+
+### The Android build
+
+KiriKit is krkr2's core, which runs on Android in krkr2's own app, with an environment written for Apple's systems.
+`engine/patches/kirikit-android.patch` makes that environment build and run on Android:
+
+* **One library, C++ only.** KiriKit's Objective-C++ files (`shiorikrkr_host.mm`, `environ/*.mm`,
+  `cursor_decode.mm`) are compiled as C++; their few calls into Foundation each have a POSIX version beside them
+  (the temporary folder from `TMPDIR`, making folders, memory figures from `/proc/meminfo`, the language from
+  `SHIORIKRKR_LANGUAGE`). CMake takes the Android branch when the NDK's toolchain is given, links the static
+  libraries of `engine/android/deps.sh` instead of vcpkg's, and exports only the `shiorikrkr_*` functions.
+* **The picture** is composed by krkr2's software renderer (`SHIORIKRKR_RENDERER=software` is the default there).
+  The Metal compositor is left out; `engine/android/shiori_metal_android.cpp` answers its questions with "not
+  mine", which sends KiriKit's own drawing code down its processor paths. `shiorikrkr_frame` hands out the pixels,
+  as it does on the iPhone, and the app copies them to its surface.
+* **Sound**: KiriKit's mixer is kept; its output is an AAudio stream (float, stereo) in place of the AudioUnit. A
+  stream that was disconnected (headphones pulled) is opened again from another thread.
+  `shiorikrkr_suspend_audio`, new in the C interface, stops and starts the stream when the app leaves and comes
+  back, since an Android app's process runs on in the background.
+* **Shift-JIS**: Android's C library converts none (and has `iconv` only from Android 9). `compat/boost/locale.hpp`
+  reads Shift-JIS and CP932 with krkr2's own table, the one its TJS uses.
+* **Modal windows**: where the game waits in `Window.showModal`, the iPhone build turns the run loop. Android has
+  none on the engine's thread, so `shiorikrkr_set_modal_pump`, new in the C interface, lets the app run one of its
+  frames there (`GameActivity.modalFrame`: the waiting input, a step, the picture).
+* **Smaller things**: no pointer pictures are decoded (a phone shows none); the phase vocoder's two helpers are
+  compiled in, because Android's linker wants every name answered where Apple's drops unused code first; a header
+  whose name is written in another case than its file gets a forwarding header (a Mac's file system does not care).
+
+`engine/android/deps.sh ABI` builds what vcpkg builds for the Apple app, with the NDK, as static libraries into
+`engine/Vendor/android-deps/ABI`: zlib, libpng, libjpeg-turbo, libwebp, libogg, libvorbis, opus, opusfile, FreeType,
+plutovg, fmt, spdlog, lz4, uchardet, xxHash, Oniguruma, and FFmpeg with the decoders of the game's films only. The
+versions are the ones KiriKit's `vcpkg.json` baseline gives the Apple build, each fetched with git at a pinned
+commit (`PINS` in the script) into `engine/Vendor/android-src`. A library is built once; delete its stamp in
+`engine/Vendor/android-deps/ABI/.stamps` to build it again.
+
+**Changing the Android patch.** `engine/build.sh android` leaves KiriKit's tree with `kirikit.patch` staged and the
+Android changes unstaged. Edit under `engine/Vendor/KiriKit`, build in
+`engine/Vendor/KiriKit/build/shiorikrkr/android-ABI` with `cmake --build .`, and write the patch anew with
+
+```sh
+git -C engine/Vendor/KiriKit diff > engine/patches/kirikit-android.patch
+```
+
+Running `engine/build.sh` again puts the tree back to what the patches say, so write the patch first.
+
+**The app's native side.** `android/app/src/main/cpp/CMakeLists.txt` builds `libfate.so` from
+`app/Sources/Native/fate_engine.mm` (as C++; its lines for Apple's system have a POSIX version each), `kit/src`,
+`kit/android/android_kit_host.cpp`, SQLite and the JNI code (`jni_main.cpp`: the game, its picture and its input;
+`jni_bridge.cpp`: what the kit asks of Kotlin). Every call into the engine is made on one thread
+(`GameActivity.EngineThread`); the two exceptions are the answer to a message box, which the engine's thread waits
+for inside a frame, and the surface, which comes and goes on the main thread under a lock. Every ten seconds of the
+game the log has a line under the tag `FateStayNight` with how long a step and a picture took.
+
+`adb shell am start -n io.github.friedrich_de.fatestaynight/.LauncherActivity --ez autostart true` starts the game
+without a press on the launcher's button.
 
 ## Checks without game files
 
