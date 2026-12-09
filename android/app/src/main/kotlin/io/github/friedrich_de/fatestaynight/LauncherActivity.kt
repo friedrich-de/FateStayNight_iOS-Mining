@@ -17,6 +17,7 @@ import android.widget.ProgressBar
 import android.widget.Switch
 import android.widget.TextView
 import java.io.File
+import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 
 /**
@@ -32,11 +33,30 @@ class LauncherActivity : Activity() {
     /** Archives the game needs that the folder lacks. */
     private var missing: List<String> = emptyList()
     private var errorMessage: String? = null
-    private var importing = false
-    /** How the last import ended, and whether it failed. */
-    private var importResult: String? = null
-    private var importFailed = false
     private var kitAsked = 0
+
+    /**
+     * The import of a game folder. It belongs to the app, not to this screen: the copy takes
+     * minutes, and Android may make the screen anew meanwhile (Back and a new start, a
+     * changed font size). Main thread.
+     */
+    private object Import {
+        var running = false
+        var name = ""
+        var done = 0L
+        /** The bytes in all; -1 while the folder is still being read. */
+        var total = -1L
+        /** How the last import ended, and whether it failed. */
+        var result: String? = null
+        var failed = false
+        /** The screen that shows it now; let go of when that screen closes. */
+        private var shownOn = WeakReference<LauncherActivity>(null)
+        var screen: LauncherActivity?
+            get() = shownOn.get()
+            set(value) {
+                shownOn = WeakReference(value)
+            }
+    }
 
     private lateinit var column: LinearLayout
     private lateinit var filesStatus: TextView
@@ -59,7 +79,10 @@ class LauncherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         paths = GamePaths(this)
-        FolderImport.removeLeftovers(paths.root)
+        Import.screen = this
+        // What a copy left behind that the system cut short; not the folder a running copy fills.
+        if (Import.running) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else FolderImport.removeLeftovers(paths.root)
         setContentView(R.layout.launcher)
         column = findViewById(R.id.column)
         filesStatus = findViewById(R.id.files_status)
@@ -142,6 +165,11 @@ class LauncherActivity : Activity() {
         refresh()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        if (Import.screen === this) Import.screen = null
+    }
+
     private fun refresh() {
         gameFolder = paths.findGameFolder()
         missing = gameFolder?.let { GamePaths.missingArchives(it) } ?: emptyList()
@@ -195,7 +223,7 @@ class LauncherActivity : Activity() {
 
         startButton.visibility = if (canStart) View.VISIBLE else View.GONE
         startButton.setText(if (paths.keepsPlace && paths.hasAutosave) R.string.continue_game else R.string.start_game)
-        startButton.isEnabled = !importing
+        startButton.isEnabled = !Import.running
 
         val saved = if (paths.hasAutosave) paths.autosave.lastModified() else 0L
         keepPlaceSaved.visibility = if (saved > 0) View.VISIBLE else View.GONE
@@ -207,14 +235,15 @@ class LauncherActivity : Activity() {
         // Without a game the way to bring one in comes first; with one it is the last card.
         placeImportCard(last = folder != null)
         importTitle.setText(if (folder != null) R.string.manage_files else R.string.import_files)
-        importButton.isEnabled = !importing
-        importProgress.visibility = if (importing) View.VISIBLE else View.GONE
-        importProgressText.visibility = if (importing) View.VISIBLE else View.GONE
-        val result = importResult
-        importResultText.visibility = if (!importing && result != null) View.VISIBLE else View.GONE
+        importButton.isEnabled = !Import.running
+        importProgress.visibility = if (Import.running) View.VISIBLE else View.GONE
+        importProgressText.visibility = if (Import.running) View.VISIBLE else View.GONE
+        if (Import.running) showImportProgress()
+        val result = Import.result
+        importResultText.visibility = if (!Import.running && result != null) View.VISIBLE else View.GONE
         if (result != null) {
             importResultText.text = result
-            importResultText.setTextColor(getColor(if (importFailed) R.color.warning else R.color.good))
+            importResultText.setTextColor(getColor(if (Import.failed) R.color.warning else R.color.good))
         }
 
         errorText.text = errorMessage
@@ -232,7 +261,7 @@ class LauncherActivity : Activity() {
 
     private fun startGame() {
         val folder = gameFolder ?: return
-        if (importing || !canStart) return
+        if (Import.running || !canStart) return
         errorMessage = null
         show()
         startActivityForResult(Intent(this, GameActivity::class.java).putExtra(GameActivity.GAME_FOLDER, folder.path),
@@ -256,8 +285,8 @@ class LauncherActivity : Activity() {
         val name = try {
             FolderImport.name(this, tree)
         } catch (e: Exception) {
-            importResult = getString(R.string.import_failed, e.localizedMessage ?: e.javaClass.simpleName)
-            importFailed = true
+            Import.result = getString(R.string.import_failed, e.localizedMessage ?: e.javaClass.simpleName)
+            Import.failed = true
             show()
             return
         }
@@ -274,41 +303,59 @@ class LauncherActivity : Activity() {
 
     /** Copies the archives of the picked folder into the app's folder, away from the main thread. */
     private fun importFolder(tree: Uri, name: String) {
-        importing = true
-        importResult = null
-        importFailed = false
+        if (Import.running) return
+        Import.running = true
+        Import.name = name
+        Import.done = 0
+        Import.total = -1
+        Import.result = null
+        Import.failed = false
         errorMessage = null
-        importProgress.isIndeterminate = true
-        importProgressText.text = getString(R.string.import_reading, name)
         // The copy takes minutes: keep the screen, and with it the app, awake.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         show()
+        val context = applicationContext
+        val root = paths.root
         val noGame = getString(R.string.import_no_game)
         thread(name = "import") {
             val failure = try {
-                FolderImport.copy(applicationContext, tree, paths.root, noGame) { done, total ->
+                FolderImport.copy(context, tree, root, noGame) { done, total ->
                     main.post {
-                        importProgress.isIndeterminate = false
-                        importProgress.max = 1000
-                        importProgress.progress = if (total > 0) (done * 1000 / total).toInt() else 0
-                        importProgressText.text = getString(R.string.import_progress, name,
-                                                            FolderImport.megabytes(done), FolderImport.megabytes(total))
+                        Import.done = done
+                        Import.total = total
+                        Import.screen?.showImportProgress()
                     }
                 }
                 null
             } catch (e: FolderImport.Failure) {
                 e.message
             } catch (e: Exception) {
-                getString(R.string.import_failed, e.localizedMessage ?: e.javaClass.simpleName)
+                context.getString(R.string.import_failed, e.localizedMessage ?: e.javaClass.simpleName)
             }
             main.post {
-                importing = false
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                importFailed = failure != null
-                importResult = failure ?: getString(R.string.import_done, name)
-                refresh()
+                Import.running = false
+                Import.failed = failure != null
+                Import.result = failure ?: context.getString(R.string.import_done, name)
+                Import.screen?.let {
+                    it.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    it.refresh()
+                }
             }
         }
+    }
+
+    /** How far the running import is. Main thread. */
+    private fun showImportProgress() {
+        val total = Import.total
+        importProgress.isIndeterminate = total < 0
+        if (total < 0) {
+            importProgressText.text = getString(R.string.import_reading, Import.name)
+            return
+        }
+        importProgress.max = 1000
+        importProgress.progress = if (total > 0) (Import.done * 1000 / total).toInt() else 0
+        importProgressText.text = getString(R.string.import_progress, Import.name,
+                                            FolderImport.megabytes(Import.done), FolderImport.megabytes(total))
     }
 
     private companion object {

@@ -55,6 +55,19 @@ object Native {
     /** The app left the screen or came back. Leaving saves the reader's place. */
     @JvmStatic external fun setPaused(session: Long, paused: Boolean)
 
+    /**
+     * The game's sound off at once, as the app leaves the screen. From the main thread: the
+     * engine's thread may be waiting for a message box and come to [setPaused] only later,
+     * which turns the sound on again when the app is back.
+     */
+    @JvmStatic external fun silence()
+
+    /**
+     * Asks the game to end, as its own exit does. For a screen that closes while the game
+     * waits in a modal window of its own: that is what gets the engine's thread out of it.
+     */
+    @JvmStatic external fun requestQuit(session: Long)
+
     /** The surface the picture goes to, or null when it is gone. From the main thread. */
     @JvmStatic external fun setSurface(session: Long, surface: Surface?)
 

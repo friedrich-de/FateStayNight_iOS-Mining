@@ -56,9 +56,10 @@ if [ -x "$ANDROID_HOME/cmake/3.31.6/bin/cmake" ]; then
     CMAKE="$ANDROID_HOME/cmake/3.31.6/bin/cmake"
     NINJA="$ANDROID_HOME/cmake/3.31.6/bin/ninja"
 else
-    CMAKE=$(command -v cmake)
-    NINJA=$(command -v ninja)
+    CMAKE=$(command -v cmake || true)
+    NINJA=$(command -v ninja || true)
 fi
+[ -n "$CMAKE" ] && [ -n "$NINJA" ] || { echo "CMake and Ninja are needed (or the SDK's cmake;3.31.6)." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------------------------
 # The pins. Versions are those vcpkg resolves for KiriKit's manifest on iOS: its
@@ -404,7 +405,7 @@ build_ffmpeg() {
     # no prefix of this machine. Hidden visibility: FFmpeg's assembly addresses its C tables
     # directly, which a shared library (the engine's) can link only if they are not
     # preemptible.
-    (cd "$b" && "$SRC/ffmpeg/configure" "${FFMPEG_CONFIG[@]}" "${asm[@]}" \
+    (cd "$b" && "$SRC/ffmpeg/configure" "${FFMPEG_CONFIG[@]}" ${asm[@]+"${asm[@]}"} \
         --target-os=android --arch="$ARCH" --prefix=/usr/local \
         --sysroot="$LLVM/sysroot" \
         --cc="$LLVM/bin/$TRIPLE$API-clang" --cxx="$LLVM/bin/$TRIPLE$API-clang++" \

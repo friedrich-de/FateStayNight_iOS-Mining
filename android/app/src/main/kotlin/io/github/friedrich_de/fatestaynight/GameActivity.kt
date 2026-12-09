@@ -160,8 +160,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
         // The game as the iPhone app starts it (EngineBridge.swift): the scripts beside the
         // game's own, copied out of the package, a font of the system, the player's switches.
         // The engine keeps files of the moment in the folder TMPDIR names: the app's cache.
+        // It asks the system's language through SHIORIKRKR_LANGUAGE, as it asks iOS itself.
         try {
             Os.setenv("TMPDIR", cacheDir.path, true)
+            Os.setenv("SHIORIKRKR_LANGUAGE", resources.configuration.locales[0].toLanguageTag(), true)
         } catch (e: ErrnoException) {
             Log.w(TAG, "TMPDIR: ${e.message}")
         }
@@ -213,6 +215,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
         super.onPause()
         if (session == 0L) return
         popup?.stopSound()
+        // At once, whatever the engine's thread is doing.
+        Native.silence()
         val done = CountDownLatch(1)
         val posted = onEngine {
             resumed = false
@@ -323,6 +327,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
     }
 
     private var lastModalStep = 0L
+    private var quitAsked = false
 
     /**
      * The game shows a modal window of its own (Window.showModal): the engine's thread is
@@ -332,6 +337,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
      * picture. On the iPhone the run loop the engine turns there does the same.
      */
     override fun modalFrame() {
+        // The screen is closing under the game's window: the game is asked to end, which
+        // closes the window, and the thread's message loop comes to the work that ends it.
+        if (closing) {
+            if (!quitAsked) {
+                quitAsked = true
+                Native.requestQuit(session)
+            } else {
+                SystemClock.sleep(MODAL_STEP_MS)
+            }
+            return
+        }
         val wait = lastModalStep + MODAL_STEP_MS - SystemClock.uptimeMillis()
         if (wait > 0) SystemClock.sleep(wait)
         lastModalStep = SystemClock.uptimeMillis()
@@ -879,7 +895,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
                     if (down && event.repeatCount == 0) closePopup()
                     true
                 }
-                else -> super.dispatchKeyEvent(event)
+                else -> {
+                    // A key that went down before the dictionary opened is let go for the game
+                    // too, or the game would hold it (Ctrl: skipping) after the dictionary closed.
+                    if (!down) release(event.keyCode)
+                    super.dispatchKeyEvent(event)
+                }
             }
         }
         val pad = event.isFromSource(InputDevice.SOURCE_GAMEPAD) || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
@@ -895,6 +916,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback, EngineHost, Choreograph
             else -> return key(event, down)
         }
         return true
+    }
+
+    /** A key or a controller's button was let go while the dictionary had the keys. */
+    private fun release(code: Int) {
+        when (code) {
+            KeyEvent.KEYCODE_BUTTON_A -> engine { Native.mouseButton(session, LEFT, false) }
+            KeyEvent.KEYCODE_BUTTON_R2 -> engine { setCtrl(false) }
+            else -> virtualKey(code)?.let { vk ->
+                engine { Native.key(session, vk, false) }
+            }
+        }
     }
 
     private fun button(button: Int, down: Boolean, event: KeyEvent) {

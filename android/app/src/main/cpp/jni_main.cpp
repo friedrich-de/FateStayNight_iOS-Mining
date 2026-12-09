@@ -134,22 +134,32 @@ jbyteArray boot(JNIEnv *env, jclass, jlong handle, jobjectArray paths, jint auto
 
 void destroy(JNIEnv *env, jclass, jlong handle) {
 	Session *s = session_of(handle);
-	OreEngine *engine;
 	{
 		std::lock_guard<std::mutex> lock(s->window_mu);
-		engine = s->engine;
-		s->engine = nullptr;
 		if (s->window) ANativeWindow_release(s->window);
 		s->window = nullptr;
 	}
-	if (engine) {
+	if (OreEngine *engine = s->engine) {
 		ore_set_kit(engine, nullptr);
 		shiorikrkr_set_modal_pump(nullptr, nullptr);
-		// Saves the reader's place when the auto save is on.
+		// Saves the reader's place when the auto save is on. A save that fails asks with a
+		// message box, whose answer (answer_dialog) must still find the engine: it is taken
+		// away only once the game has ended.
 		ore_destroy(engine);
+		std::lock_guard<std::mutex> lock(s->window_mu);
+		s->engine = nullptr;
 	}
 	if (s->host) env->DeleteGlobalRef(s->host);
 	delete s;
+}
+
+// The screen is closing while the game waits in a modal window of its own: asks the game to
+// end, which is what gets its thread out of that window (the engine's thread, inside a frame).
+void request_quit(JNIEnv *, jclass, jlong handle) {
+	Session *s = session_of(handle);
+	if (!s->engine) return;
+	char out[256] = "";
+	if (shiorikrkr_eval("System.exit()", out, uint32_t(sizeof out)) != 0) log_warn("ending the game: %s", out);
 }
 
 jint frame(JNIEnv *, jclass, jlong handle) {
@@ -181,9 +191,17 @@ jbyteArray last_error(JNIEnv *env, jclass, jlong handle) {
 void set_paused(JNIEnv *, jclass, jlong handle, jboolean paused) {
 	Session *s = session_of(handle);
 	if (!s->engine) return;
+	// The process goes on while the app is away: the game's sound stops with it, before the
+	// save, which can take a moment.
+	if (paused) shiorikrkr_suspend_audio(1);
 	ore_set_paused(s->engine, paused ? 1 : 0);
-	// The process goes on while the app is away: the game's sound stops with it.
-	shiorikrkr_suspend_audio(paused ? 1 : 0);
+	if (!paused) shiorikrkr_suspend_audio(0);
+}
+
+// The game's sound off at once as the app leaves the screen, from the main thread: the engine's
+// thread may be waiting for a message box's answer and come to set_paused only later.
+void silence(JNIEnv *, jclass) {
+	shiorikrkr_suspend_audio(1);
 }
 
 // ---------------------------------------------------------------- the picture
@@ -374,6 +392,8 @@ const JNINativeMethod kMethods[] = {
     {"frame", "(J)I", reinterpret_cast<void *>(frame)},
     {"lastError", "(J)[B", reinterpret_cast<void *>(last_error)},
     {"setPaused", "(JZ)V", reinterpret_cast<void *>(set_paused)},
+    {"silence", "()V", reinterpret_cast<void *>(silence)},
+    {"requestQuit", "(J)V", reinterpret_cast<void *>(request_quit)},
     {"setSurface", "(JLandroid/view/Surface;)V", reinterpret_cast<void *>(set_surface)},
     {"present", "(J)I", reinterpret_cast<void *>(present)},
     {"mouseMove", "(JII)V", reinterpret_cast<void *>(mouse_move)},

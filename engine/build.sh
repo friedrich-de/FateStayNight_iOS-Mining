@@ -79,13 +79,15 @@ android)
     NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/opt/android-sdk}/ndk/27.3.13750724}"
     [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || { echo "No Android NDK at $NDK (set ANDROID_NDK_HOME)" >&2; exit 1; }
     export ANDROID_NDK_HOME="$NDK"
+    # RelWithDebInfo as KiriKit's Apple build and krkr2's own Android build have it (-O2): the
+    # level the engine's code is known to run at. The library is stripped below.
     for abi in ${FSN_ANDROID_ABIS:-arm64-v8a x86_64}; do
         "$HERE/android/deps.sh" "$abi"
         out="build/shiorikrkr/android-$abi"
         cmake -S Engine -B "$out" -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI="$abi" -DANDROID_PLATFORM=26 -DANDROID_STL=c++_static \
-            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DSHIORIKRKR_ANDROID_DEPS="$VENDOR/android-deps/$abi" \
             -DSHIORIKRKR_ANDROID_SOURCES="$HERE/android/shiori_metal_android.cpp"
         cmake --build "$out" -j "${FSN_JOBS:-$(nproc 2>/dev/null || echo 4)}"

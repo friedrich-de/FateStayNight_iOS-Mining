@@ -1,5 +1,5 @@
 diff --git a/Engine/CMakeLists.txt b/Engine/CMakeLists.txt
-index ddfedc4..626c138 100644
+index ddfedc4..be30b54 100644
 --- a/Engine/CMakeLists.txt
 +++ b/Engine/CMakeLists.txt
 @@ -8,7 +8,15 @@
@@ -77,7 +77,7 @@ index ddfedc4..626c138 100644
  
  target_include_directories(ShioriKrkr PRIVATE
      "${HERE}/compat" "${HERE}/compat/plugins"
-@@ -207,6 +241,33 @@ target_include_directories(ShioriKrkr SYSTEM PRIVATE
+@@ -207,6 +241,35 @@ target_include_directories(ShioriKrkr SYSTEM PRIVATE
      "${CORE}/plugin" "${CORE}/extension"
      "${KRKR2}/plugins")
  
@@ -104,7 +104,9 @@ index ddfedc4..626c138 100644
 +    file(WRITE "${VERSION_SCRIPT}" "{ global: shiorikrkr_*; local: *; };\n")
 +    target_link_options(ShioriKrkr PRIVATE "LINKER:--version-script=${VERSION_SCRIPT}" "LINKER:--gc-sections"
 +        "LINKER:-z,max-page-size=16384" "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
-+    target_compile_options(ShioriKrkr PRIVATE -ffunction-sections -fdata-sections)
++    # krkr2's strings are asked for their length through a null pointer (tTJSVariantString's
++    # "if(!this)"): the compiler must keep those checks, which it otherwise drops as impossible.
++    target_compile_options(ShioriKrkr PRIVATE -ffunction-sections -fdata-sections -fno-delete-null-pointer-checks)
 +    return()
 +endif()
 +
@@ -212,16 +214,18 @@ index 5ad54ab..0f5ac92 100644
  bool decodeDIB(const uint8_t *data, size_t size, DecodedCursor &out) {
      if (size < 40 || u32(data) < 40) return false;
 diff --git a/Engine/environ/shiori_audio.mm b/Engine/environ/shiori_audio.mm
-index 0cd65b8..97cf1d2 100644
+index 0cd65b8..e6aa1e5 100644
 --- a/Engine/environ/shiori_audio.mm
 +++ b/Engine/environ/shiori_audio.mm
-@@ -13,11 +13,17 @@
+@@ -13,11 +13,19 @@
  #include "WaveMixer.h"
  #include "DebugIntf.h"
  
 +#ifdef __ANDROID__
 +// Android: the same mixer, its output an AAudio stream (float stereo at the device's rate).
 +#include <aaudio/AAudio.h>
++#include <chrono>
++#include <string>
 +#include <thread>
 +#else
  #import <AudioToolbox/AudioToolbox.h>
@@ -233,7 +237,7 @@ index 0cd65b8..97cf1d2 100644
  
  #include <algorithm>
  #include <atomic>
-@@ -229,6 +235,19 @@ public:
+@@ -229,6 +237,19 @@ public:
          return open();
      }
  
@@ -253,7 +257,7 @@ index 0cd65b8..97cf1d2 100644
      void suspend(bool suspended) {
          std::lock_guard<std::recursive_mutex> unit(UnitLock);
          Suspended = suspended;
-@@ -240,6 +259,7 @@ public:
+@@ -240,6 +261,7 @@ public:
              resume("the app came back");
          }
      }
@@ -261,7 +265,7 @@ index 0cd65b8..97cf1d2 100644
  
      void shutdown() {
          std::lock_guard<std::recursive_mutex> unit(UnitLock);
-@@ -262,6 +282,103 @@ public:
+@@ -262,6 +284,115 @@ public:
          else shiori::log(std::string("ShioriKrkr: audio output couldn't restart (") + why + ")");
      }
  
@@ -302,8 +306,10 @@ index 0cd65b8..97cf1d2 100644
 +        }
 +        const int32_t rate = AAudioStream_getSampleRate(Unit);
 +        Rate = rate > 0 ? double(rate) : 48000.0;
-+        // Two bursts of buffer: low enough for the voice to start with its line.
-+        AAudioStream_setBufferSizeInFrames(Unit, AAudioStream_getFramesPerBurst(Unit) * 2);
++        // Two bursts of buffer, and no less than 40 ms: soon enough for a voice to start with
++        // its line, and room for a moment in which the processor is busy with the picture.
++        const int32_t wanted = std::max(AAudioStream_getFramesPerBurst(Unit) * 2, int32_t(Rate / 25));
++        AAudioStream_setBufferSizeInFrames(Unit, std::min(wanted, AAudioStream_getBufferCapacityInFrames(Unit)));
 +        Running = !Suspended && AAudioStream_requestStart(Unit) == AAUDIO_OK;
 +        shiori::log("ShioriKrkr: audio out at " + std::to_string(int(Rate)) + " Hz");
 +        return Running || Suspended;
@@ -311,7 +317,12 @@ index 0cd65b8..97cf1d2 100644
 +
 +    void close() {
 +        if (!Unit) return;
-+        AAudioStream_requestStop(Unit);
++        // Stopped before it is closed: on older systems a stream closed while its callback
++        // still runs can crash.
++        if (AAudioStream_requestStop(Unit) == AAUDIO_OK) {
++            aaudio_stream_state_t state = AAUDIO_STREAM_STATE_STOPPING;
++            AAudioStream_waitForStateChange(Unit, AAUDIO_STREAM_STATE_STOPPING, &state, 200 * 1000 * 1000LL);
++        }
 +        AAudioStream_close(Unit);
 +        Unit = nullptr;
 +        Running = false;
@@ -321,12 +332,17 @@ index 0cd65b8..97cf1d2 100644
 +    // device) through the error callback below.
 +    void observe() { Observing = true; }
 +
-+    // The output was disconnected: the stream is made again, from another thread (AAudio does
-+    // not allow it in its own callback).
++    // The output went away (headphones pulled, another device; most systems say
++    // "disconnected", some name another error): the stream is made again, from another
++    // thread (AAudio does not allow it in its own callback), after a moment for the system
++    // to settle on the new output.
 +    static void failed(AAudioStream *, void *context, aaudio_result_t error) {
 +        auto *self = static_cast<Mixer *>(context);
-+        if (error != AAUDIO_ERROR_DISCONNECTED) return;
-+        std::thread([self] { self->restart("the output changed"); }).detach();
++        const std::string why = std::string("the output changed: ") + AAudio_convertResultToText(error);
++        std::thread([self, why] {
++            std::this_thread::sleep_for(std::chrono::milliseconds(100));
++            self->restart(why.c_str());
++        }).detach();
 +    }
 +
 +    static aaudio_data_callback_result_t render(AAudioStream *, void *context, void *data, int32_t frames) {
@@ -365,7 +381,7 @@ index 0cd65b8..97cf1d2 100644
      // An interruption ended or the app came back: the same unit starts again (made again
      // when that fails).
      void resume(const char *why) {
-@@ -431,6 +548,7 @@ private:
+@@ -431,6 +562,7 @@ private:
      }
  
      AudioComponentInstance Unit = nullptr;
@@ -387,7 +403,7 @@ index 1c9c00c..06dd2e6 100644
  HostServices &host();
  void log(const std::string &line);
 diff --git a/Engine/environ/shiori_platform.mm b/Engine/environ/shiori_platform.mm
-index a436f6f..4a7f495 100644
+index a436f6f..6c5e3dd 100644
 --- a/Engine/environ/shiori_platform.mm
 +++ b/Engine/environ/shiori_platform.mm
 @@ -18,12 +18,19 @@
@@ -476,7 +492,7 @@ index a436f6f..4a7f495 100644
      NSString *language = NSLocale.preferredLanguages.firstObject ?: @"en";
      return std::string(language.UTF8String);
 +#else
-+    // The host may name the language (LANG, e.g. "ja-JP"); English otherwise.
++    // The host may name the language (SHIORIKRKR_LANGUAGE, e.g. "ja-JP"); English otherwise.
 +    const char *lang = getenv("SHIORIKRKR_LANGUAGE");
 +    return lang && *lang ? std::string(lang) : std::string("en");
 +#endif

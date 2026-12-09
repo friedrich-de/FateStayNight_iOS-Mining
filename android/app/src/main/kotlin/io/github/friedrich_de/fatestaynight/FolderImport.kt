@@ -27,7 +27,8 @@ internal object FolderImport {
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val name = context.contentResolver.query(folder, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        return safeName(name) ?: "Game"
+        // A name that begins with a dot would hide the folder from the search for the game.
+        return safeName(name)?.trimStart('.')?.takeUnless { it.isEmpty() } ?: "Game"
     }
 
     /**
@@ -43,10 +44,14 @@ internal object FolderImport {
         val total = items.sumOf { it.size }
         // Leave some room beyond the files.
         val free = freeSpace(context, into)
-        if (free < total + (64L shl 20)) {
-            throw Failure("Not enough free space: the game needs ${megabytes(total)}, ${megabytes(free)} are free.")
-        }
         val target = File(into, name)
+        if (free < total + (64L shl 20)) {
+            // The copy in the app is replaced only once the new one is whole, so both need room.
+            val both = if (target.exists()) " The folder $name that is in the app stays until the new copy is " +
+                "complete, so there has to be room for both; or delete that folder first, with a file manager " +
+                "or a computer." else ""
+            throw Failure("Not enough free space: the game needs ${megabytes(total)}, ${megabytes(free)} are free.$both")
+        }
         val staging = File(into, ".import-${UUID.randomUUID()}")
         try {
             staging.mkdirs()
