@@ -5,6 +5,7 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
+#include <malloc.h>
 
 #include <chrono>
 #include <cstdio>
@@ -152,6 +153,11 @@ void destroy(JNIEnv *env, jclass, jlong handle) {
 		// message box, whose answer (answer_dialog) must still find the engine: it is taken
 		// away only once the game has ended.
 		ore_destroy(engine);
+		// What the game has freed goes back to the system now, not when the allocator sees
+		// fit; the launcher that follows needs little. (Android 9 and later; before, the
+		// call does nothing.) The line says what the game has not freed.
+		mallopt(M_PURGE, 0);
+		log_info("the game has ended: %zu MB are still held by the app's native side", size_t(mallinfo().uordblks) >> 20);
 		std::lock_guard<std::mutex> lock(s->window_mu);
 		s->engine = nullptr;
 	}
