@@ -6,6 +6,8 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -39,7 +41,17 @@ struct Session {
 	int picture_width = 800;       // the size of the game's picture: 800x600, 1280x960 with the
 	int picture_height = 600;      // patch's high-resolution pictures
 	uint64_t shown = 0;            // ore_frame_serial of the picture on the screen
+	// How long the game's steps and its pictures take, told to the log every so often: the
+	// engine draws on the processor here, and this is how a device shows whether it keeps up.
+	int64_t step_ns = 0, step_max_ns = 0, draw_ns = 0, draw_max_ns = 0;
+	int steps = 0, draws = 0;
 };
+
+int64_t now_ns() {
+	return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+const int kTimedSteps = 600;  // ten seconds of the game
 
 Session *session_of(jlong handle) {
 	return reinterpret_cast<Session *>(handle);
@@ -142,7 +154,22 @@ void destroy(JNIEnv *env, jclass, jlong handle) {
 
 jint frame(JNIEnv *, jclass, jlong handle) {
 	Session *s = session_of(handle);
-	return s->engine ? ore_frame(s->engine, 0) : 0;
+	if (!s->engine) return 0;
+	const int64_t began = now_ns();
+	const jint result = ore_frame(s->engine, 0);
+	const int64_t took = now_ns() - began;
+	s->step_ns += took;
+	if (took > s->step_max_ns) s->step_max_ns = took;
+	if (++s->steps >= kTimedSteps) {
+		char line[200];
+		snprintf(line, sizeof line, "%d steps: %.1f ms each, %.1f ms the longest; %d pictures of %dx%d: %.1f ms each, %.1f ms the longest",
+		         s->steps, double(s->step_ns) / s->steps / 1e6, double(s->step_max_ns) / 1e6, s->draws, s->picture_width,
+		         s->picture_height, s->draws ? double(s->draw_ns) / s->draws / 1e6 : 0.0, double(s->draw_max_ns) / 1e6);
+		__android_log_write(ANDROID_LOG_INFO, "FateStayNight", line);
+		s->step_ns = s->step_max_ns = s->draw_ns = s->draw_max_ns = 0;
+		s->steps = s->draws = 0;
+	}
+	return result;
 }
 
 jbyteArray last_error(JNIEnv *env, jclass, jlong handle) {
@@ -200,6 +227,7 @@ jint present(JNIEnv *, jclass, jlong handle) {
 	if (!s->window) return size;
 	uint64_t serial = ore_frame_serial(s->engine);
 	if (!s->window_fresh && serial == s->shown) return size;
+	const int64_t began = now_ns();
 	ANativeWindow_Buffer buffer;
 	if (ANativeWindow_lock(s->window, &buffer, nullptr) != 0) return size;
 	int rows = height < buffer.height ? height : buffer.height;
@@ -216,6 +244,10 @@ jint present(JNIEnv *, jclass, jlong handle) {
 	ANativeWindow_unlockAndPost(s->window);
 	s->window_fresh = false;
 	s->shown = serial;
+	const int64_t took = now_ns() - began;
+	s->draw_ns += took;
+	if (took > s->draw_max_ns) s->draw_max_ns = took;
+	++s->draws;
 	return size;
 }
 

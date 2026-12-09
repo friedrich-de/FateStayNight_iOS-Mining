@@ -16,10 +16,10 @@ get_filename_component(REPO "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUT
 set(KIT "${REPO}/kit")
 set(NATIVE "${REPO}/app/Sources/Native")
 set(ENGINE_LIBRARY "${REPO}/engine/Vendor/android/${ANDROID_ABI}/libShioriKrkr.so")
-set(ENGINE_INCLUDE "${REPO}/engine/Vendor/KiriKit/Sources/CKiriKit/include")
+set(ENGINE_INCLUDE "${REPO}/engine/Vendor/android/include")
 if(NOT EXISTS "${ENGINE_LIBRARY}" OR NOT EXISTS "${ENGINE_INCLUDE}/shiorikrkr.h")
     message(FATAL_ERROR "The engine for ${ANDROID_ABI} is not built: ${ENGINE_LIBRARY} and "
-        "${ENGINE_INCLUDE}/shiorikrkr.h are needed (engine/build.sh).")
+        "${ENGINE_INCLUDE}/shiorikrkr.h are needed (engine/build.sh android).")
 endif()
 
 # The engine, as the package carries it beside this library (AGP packages an imported library

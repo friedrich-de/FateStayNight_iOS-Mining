@@ -123,5 +123,12 @@ androidComponents {
             into.set("")
         }
         variant.sources.assets?.addGeneratedSourceDirectory(notices, CopyIntoAssets::assets)
+        // The licences of what the engine is built from, gathered by engine/build.sh android,
+        // as the folder "licenses" (the Apple app carries the same folder).
+        val licences = tasks.register<CopyIntoAssets>("copy${named}EngineLicences") {
+            files.from(rootProject.fileTree("../engine/Vendor/licenses") { include("*.txt") })
+            into.set("licenses")
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(licences, CopyIntoAssets::assets)
     }
 }

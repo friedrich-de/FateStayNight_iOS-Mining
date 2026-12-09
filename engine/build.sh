@@ -95,6 +95,9 @@ android)
             "$out/libShioriKrkr.so"
         echo "== $VENDOR/android/$abi/libShioriKrkr.so"
     done
+    # The engine's C interface, beside the libraries: the app's build needs nothing else of KiriKit.
+    mkdir -p "$VENDOR/android/include"
+    cp Sources/CKiriKit/include/shiorikrkr.h "$VENDOR/android/include/"
     # The licences of everything the engine is built from, for the app to carry.
     rm -rf "$VENDOR/licenses"
     mkdir -p "$VENDOR/licenses"
