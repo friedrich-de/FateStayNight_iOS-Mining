@@ -26,6 +26,15 @@ read every save while the game starts. A size the file does not hold, or one
 beyond reason, is now a file that cannot be read, as a failed decompression is,
 and the game says so as it does for any save it cannot read.
 
+cpp/core/visual/TransIntf.cpp, cpp/core/visual/LayerIntf.cpp: a transition's
+rule made for a smaller screen. KiriKiri loads a rule at the size of the layer
+and tiles one that is smaller. With the patch's high-resolution pictures the
+screen is 1280x960 and the game's rules are 800x600, so every rule transition
+showed twice, its pattern starting again at row 600 and column 800. A rule of
+the screen's shape that is smaller than the screen is now stretched to the
+screen's size (bilinear) and then taken as any rule is: its top left part on a
+smaller layer, tiled on a larger one. Every other rule loads as before.
+
 diff --git a/cpp/core/base/ScriptMgnIntf.cpp b/cpp/core/base/ScriptMgnIntf.cpp
 --- a/cpp/core/base/ScriptMgnIntf.cpp
 +++ b/cpp/core/base/ScriptMgnIntf.cpp
@@ -242,3 +251,172 @@ diff --git a/cpp/core/visual/impl/BitmapBitsAlloc.cpp b/cpp/core/visual/impl/Bit
 +            ::free(record->alloc_ptr);
      }
  }
+diff --git a/cpp/core/visual/LayerIntf.cpp b/cpp/core/visual/LayerIntf.cpp
+index a7c4587..3c2a4e7 100644
+--- a/cpp/core/visual/LayerIntf.cpp
++++ b/cpp/core/visual/LayerIntf.cpp
+@@ -7488,6 +7488,18 @@ void tTJSNI_BaseLayer::StartTransition(const ttstr &name, bool withchildren,
+         // create option provider
+         sop = new tTVPSimpleOptionProvider(options);
+ 
++#ifdef SHIORIKRKR
++        // Shiori: the screen this layer is shown on, for a rule made for a smaller one
++        // (TVPShioriLoadRule in TransIntf.cpp).
++        {
++            extern tjs_uint TVPShioriTransScreenWidth, TVPShioriTransScreenHeight;
++            tTJSNI_BaseLayer *primary =
++                Manager ? Manager->GetPrimaryLayer() : nullptr;
++            TVPShioriTransScreenWidth = primary ? primary->GetWidth() : 0;
++            TVPShioriTransScreenHeight = primary ? primary->GetHeight() : 0;
++        }
++#endif
++
+         // notify starting of the transition to the provider
+         tjs_error er = pro->StartTransition(
+             sop, &TVPSimpleImageProvider, DisplayType,
+diff --git a/cpp/core/visual/TransIntf.cpp b/cpp/core/visual/TransIntf.cpp
+index f8b6a9d..7aa5689 100644
+--- a/cpp/core/visual/TransIntf.cpp
++++ b/cpp/core/visual/TransIntf.cpp
+@@ -21,6 +21,10 @@
+ #include "DebugIntf.h"
+ #include "RenderManager.h"
+ #include "Platform.h"
++#ifdef SHIORIKRKR
++#include <cstring>
++#include <vector>
++#endif
+ 
+ // #define TVP_TRANS_SHOW_FPS
+ 
+@@ -770,6 +774,118 @@ public:
+     // tTVPCrossFadeTransHandler::blend override
+ };
+ //---------------------------------------------------------------------------
++#ifdef SHIORIKRKR
++// Shiori (FateStayNight_iOS-Mining): a rule made for a smaller screen.
++//
++// KiriKiri loads a transition's rule at the size of the layer it is used on, and a rule
++// smaller than that layer is tiled. A game whose screen is larger than the one its rules were
++// made for (the Fate/stay night patch's high-resolution mode: a screen of 1280x960 and the
++// game's rules of 800x600) then showed every rule transition twice, the pattern starting
++// again at row 600 and column 800. A rule of the screen's shape that is smaller than the
++// screen is one for the whole screen: it is stretched to the screen's size here, and taken
++// from there as KiriKiri takes any rule (its top left part on a smaller layer, tiled on a
++// larger one). Every other rule is loaded as before.
++//
++// The screen is the primary layer of the layer whose transition starts, which
++// tTJSNI_BaseLayer::StartTransition notes here just before it asks for the transition.
++tjs_uint TVPShioriTransScreenWidth = 0;
++tjs_uint TVPShioriTransScreenHeight = 0;
++
++static tjs_error TVPShioriLoadRule(iTVPSimpleImageProvider *imagepro,
++                                   const tjs_char *name, tjs_uint32 key,
++                                   tjs_uint w, tjs_uint h,
++                                   iTVPScanLineProvider **scpro) {
++    const tjs_int sw = (tjs_int)TVPShioriTransScreenWidth;
++    const tjs_int sh = (tjs_int)TVPShioriTransScreenHeight;
++    // The rule at its own size (the size KiriKiri's load gives where the rule is not
++    // smaller than the layer).
++    iTVPScanLineProvider *natural = nullptr;
++    tjs_error er = imagepro->LoadImage(name, 8, key, 0, 0, &natural);
++    if(TJS_FAILED(er))
++        return er;
++    tjs_int rw = 0, rh = 0, bpp = 0;
++    natural->GetWidth(&rw);
++    natural->GetHeight(&rh);
++    natural->GetPixelFormat(&bpp);
++    const tjs_int64 shape =
++        (tjs_int64)rw * sh - (tjs_int64)rh * sw; // 0: the screen's shape
++    const bool for_screen = bpp == 8 && rw > 0 && rh > 0 && sw > 0 && sh > 0 &&
++        rw < sw && rh < sh && (shape < 0 ? -shape : shape) <= (sw > sh ? sw : sh);
++    if(!for_screen) {
++        if((tjs_uint)rw >= w && (tjs_uint)rh >= h) {
++            *scpro = natural; // what the load at the layer's size gives too
++            return TJS_S_OK;
++        }
++        natural->Release();
++        return imagepro->LoadImage(name, 8, key, w, h, scpro); // tiled, as before
++    }
++
++    // Stretched to the screen (bilinear: a rule is a gradient), then tiled to a layer larger
++    // than the screen.
++    const tjs_int ow = (tjs_uint)sw > w ? sw : (tjs_int)w;
++    const tjs_int oh = (tjs_uint)sh > h ? sh : (tjs_int)h;
++    tTVPBitmap *bmp = nullptr;
++    try {
++        bmp = new tTVPBitmap(ow, oh, 8);
++        std::vector<tjs_int> x0(sw), x1(sw), fx(sw);
++        for(tjs_int x = 0; x < sw; ++x) {
++            // the middle of the screen's pixel x, in the rule's pixels, in 1/256
++            tjs_int at = (tjs_int)((((tjs_int64)x * 2 + 1) * rw * 256) / ((tjs_int64)sw * 2)) - 128;
++            if(at < 0)
++                at = 0;
++            x0[x] = at >> 8;
++            fx[x] = at & 255;
++            x1[x] = x0[x] + 1 < rw ? x0[x] + 1 : rw - 1;
++            if(x0[x] >= rw)
++                x0[x] = x1[x] = rw - 1, fx[x] = 0;
++        }
++        std::vector<tjs_uint8> top(rw), bottom(rw), row(sw);
++        for(tjs_int y = 0; y < sh; ++y) {
++            tjs_int at = (tjs_int)((((tjs_int64)y * 2 + 1) * rh * 256) / ((tjs_int64)sh * 2)) - 128;
++            if(at < 0)
++                at = 0;
++            tjs_int y0 = at >> 8, fy = at & 255;
++            tjs_int y1 = y0 + 1 < rh ? y0 + 1 : rh - 1;
++            if(y0 >= rh)
++                y0 = y1 = rh - 1, fy = 0;
++            // (a line is copied at once: a compressed picture may give every line in one buffer)
++            const void *line = nullptr;
++            if(TJS_FAILED(natural->GetScanLine(y0, &line)) || !line)
++                TVPThrowExceptionMessage(TVPCannotLoadRuleGraphic, name);
++            memcpy(top.data(), line, rw);
++            line = nullptr;
++            if(TJS_FAILED(natural->GetScanLine(y1, &line)) || !line)
++                TVPThrowExceptionMessage(TVPCannotLoadRuleGraphic, name);
++            memcpy(bottom.data(), line, rw);
++            for(tjs_int x = 0; x < sw; ++x) {
++                const tjs_int a = top[x0[x]] * (256 - fx[x]) + top[x1[x]] * fx[x];
++                const tjs_int b = bottom[x0[x]] * (256 - fx[x]) + bottom[x1[x]] * fx[x];
++                row[x] = (tjs_uint8)((a * (256 - fy) + b * fy + 32768) >> 16);
++            }
++            for(tjs_int to = y; to < oh; to += sh) {
++                tjs_uint8 *out = (tjs_uint8 *)bmp->GetScanLine(to);
++                for(tjs_int x = 0; x < ow; x += sw)
++                    memcpy(out + x, row.data(), ow - x < sw ? ow - x : sw);
++            }
++        }
++    } catch(...) {
++        if(bmp)
++            bmp->Release();
++        natural->Release();
++        return TJS_E_FAIL;
++    }
++    natural->Release();
++    bmp->IsOpaque = true;
++    iTVPTexture2D *texture = TVPGetRenderManager()->CreateTexture2D(bmp);
++    bmp->Release();
++    tTVPBaseTexture *bitmap = new tTVPBaseTexture(TVPGetInitialBitmap());
++    bitmap->AssignTexture(texture);
++    texture->Release();
++    *scpro = new tTVPScanLineProviderForBaseBitmap(bitmap, true);
++    return TJS_S_OK;
++}
++#endif
++//---------------------------------------------------------------------------
+ class tTVPUniversalTransHandlerProvider
+     : public tTVPCrossFadeTransHandlerProvider {
+ public:
+@@ -816,7 +932,11 @@ public:
+             TVPThrowExceptionMessage(TVPSpecifyOption, TJS_W("rule"));
+ 
+         iTVPScanLineProvider *scpro;
++#ifdef SHIORIKRKR
++        er = TVPShioriLoadRule(imagepro, rulename, 0x02ffffff, src1w, src1h, &scpro);
++#else
+         er = imagepro->LoadImage(rulename, 8, 0x02ffffff, src1w, src1h, &scpro);
++#endif
+ #ifdef SHIORIKRKR
+         // Shiori: a rule the game names but doesn't ship (NEKOPARA Vol. 0's 時計) becomes a
+         // crossfade of the same length, logged, rather than a fatal error.
