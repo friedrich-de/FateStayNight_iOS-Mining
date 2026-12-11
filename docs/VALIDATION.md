@@ -136,6 +136,8 @@ Simulator the history of build 0.1.9 opens with a swipe and shows its page.
 
 ## Not checked yet
 
+* **The transitions with the high-resolution pictures on the iPhone** (0.1.25 and 0.1.28): the engine change is
+  the Android one, checked there; the iPhone package was built with it, not run.
 * **A real iPhone or iPad**: sound by ear, speed, memory, heat, a long session. The game was reported from an
   iPhone as running, with the game folder copied in through the Files app (build 0.1.4).
 * **Auto save and the touch controls on a device**: real fingers, and the system ending the app while it is in the
@@ -303,6 +305,20 @@ mark for a save that cannot be loaded, and loading it does nothing; the game's s
 its backup. Eleven scenes of the pass and the four above, run again with this build, end as before. The iPhone app
 has the same engine code; it was built, not run, with this change.
 
+**The transitions with the high-resolution pictures** (11 December 2026, after a tester reported from a phone that
+a transition looked "cut in half", as if it played twice, split about two thirds of the way over): up to 0.1.23 every
+wipe with the high-resolution pictures on played twice, its pattern starting again at row 600 of 960 and column 800
+of 1280; the circle wipe showed four circles and the day card wiped in twice. The cause was in the engine
+([DEVELOPING.md](DEVELOPING.md#what-the-patches-to-the-engine-change)), so the iPhone app had it too. 0.1.25
+stretched the 800x600 rules to the screen; 0.1.28 uses the patch's own high-resolution rules instead. Checked in the
+emulator, now on the PC's graphics card (`-gpu host`): with 0.1.28 every wipe plays once over the whole screen, the
+circle wipe shows one circle, and the twelve tiled rules show their pattern at the patch's size (the shutter wipe's
+strips 51 pixels wide, where 0.1.25 had 32); the rules' grey levels span 0 to 255 as the PNGs' do. Without the
+high-resolution pictures 294 of 302 pictures of the wipes are the same as before and the other 8 differ only in
+timing. The pictures of ten scenes at reading speed with the high-resolution pictures, against 0.1.25's code: 153 of
+153 the same. A few minutes of play: no error in the log, the same speed. Published packages installed over one
+another, 0.1.23, 0.1.25 and 0.1.28: the game folder and the saves stay.
+
 **Two crashes were found in the first runs and fixed**: one at the first start (the engine relies on a check that the
 compiler removed at its highest optimisation level; the Android build keeps the check now) and one at "Exit game"
 (a picture freed after the game had ended, see [DEVELOPING.md](DEVELOPING.md#what-the-patches-to-the-engine-change)).
@@ -340,7 +356,6 @@ games (below, under the known limits).
   with a cable (the files went in with `adb`).
 * **AnkiDroid in this app**, a dictionary from a file, a game controller, a mouse. The code for them is the
   Oretsuba port's, where it was checked.
-* **A published build installed over another**: there is none yet.
 
 ### Known limits on Android
 
