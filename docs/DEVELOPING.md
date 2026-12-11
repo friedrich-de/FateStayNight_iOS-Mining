@@ -47,6 +47,20 @@
   was removed by hand. Sizes the file does not hold, or beyond reason, are now a file that cannot be read, as a
   failed decompression is, and the game says so as for any save it cannot read.
 
+* **The patch's high-resolution transition rules.** `patch_hd.xp3` has all 89 of the game's transition rules again,
+  as WebP 1.6 times larger (1280x960 for the full-screen ones, the rest small tiles), beside the 800x600 PNGs of
+  `rule.xp3`. A rule is the one picture the patch names without its extension (its backgrounds and figures it
+  looks up itself, WebP first, and names in full), and it relies on the engine finding the WebP first, as KiriKiri
+  on Windows does: there WebP comes from a plug-in registered after the built-in formats, and a name without an
+  extension is looked for from the last registered format on. krkr2 registers WebP among the first, so it took the
+  PNG and, as KiriKiri does with a rule smaller than its layer, tiled it over the 1280x960 screen: every wipe played
+  twice, its pattern starting again at row 600 and column 800. WebP is now registered last
+  (`GraphicsLoaderIntf.cpp`). With it, krkr2's WebP loader had to hand its picture over line by line, as the other
+  loaders do (`LoadWEBP.cpp`): it decoded the whole picture into the first line's buffer and reported one line,
+  so of a tiled rule only the first line was tiled and the shutter wipe became a plain fade. A WebP loaded as
+  greyscale (a rule) is made grey from colour as a PNG is, not from the decoder's luma, which is in video range
+  (16 to 235). Without `patch_hd.xp3` nothing changes: no rule of the other archives is WebP.
+
 ### The sliders under a finger
 
 The game's sliders are made for a mouse: a knob of 11 by 20 pixels that is pressed and pulled, and a click on the
