@@ -97,7 +97,7 @@ Mining is three parts:
   in `kit/resources/mining/page`, and what the kit asks of its system: the Apple side in `kit/apple` (HTTP, a voice
   as AAC, the link to AnkiMobile), the Android side in `kit/android` (the same three through the app's Kotlin
   classes, with AnkiDroid in AnkiMobile's place). It is the kit of
-  [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining) (commit `8246254`), whose
+  [Oretsuba_iOS-Android-Mining](https://github.com/friedrich-de/Oretsuba_iOS-Android-Mining) (commit `9d2ba96`), whose
   `docs/MINING.md` lists its methods; what was changed here is the game's title on a card, the app's link scheme,
   the prefix of a card's file names, and the voice, which this game hands over as WAV. The folder
   `kit/resources/mining` is under the GNU General Public License, version 3 or later; its `SOURCES.md` and `LICENSE`
