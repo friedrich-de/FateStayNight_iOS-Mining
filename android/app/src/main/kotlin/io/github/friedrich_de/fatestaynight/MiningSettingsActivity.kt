@@ -136,6 +136,8 @@ class MiningSettingsActivity : Activity() {
     /** The name of a picked file while it is read into the app. */
     private var copying: String? = null
     private var watching = false
+    /** A switch is being put where the kit has it, not pressed. */
+    private var showing = false
     /** Stop was pressed and the import has not ended yet. */
     private var stopping = false
     private var shownDictionaries: List<Installed>? = null
@@ -239,19 +241,19 @@ class MiningSettingsActivity : Activity() {
         hideTagsSwitch = findViewById(R.id.hide_tags)
         compactSwitch = findViewById(R.id.compact)
 
-        // A switch tells of every change, also of one made here to show what the kit holds:
-        // only a state that differs from the kit's is the player's.
+        // A switch tells of every change, also of one made here to show what the kit holds (turn below):
+        // only the others are the player's.
         directSwitch.setOnCheckedChangeListener { _, on ->
-            if (on != direct) change("settings.set", JSONObject().put("direct", on))
+            if (!showing) change("settings.set", JSONObject().put("direct", on))
         }
         hideTagsSwitch.setOnCheckedChangeListener { _, on ->
-            if (on != hideTags) change("settings.set", JSONObject().put("popup", JSONObject().put("hideTags", on)))
+            if (!showing) change("settings.set", JSONObject().put("popup", JSONObject().put("hideTags", on)))
         }
         compactSwitch.setOnCheckedChangeListener { _, on ->
-            if (on != compact) change("settings.set", JSONObject().put("popup", JSONObject().put("compact", on)))
+            if (!showing) change("settings.set", JSONObject().put("popup", JSONObject().put("compact", on)))
         }
         autoUpdateSwitch.setOnCheckedChangeListener { _, on ->
-            if (on != autoUpdate) change("settings.set", JSONObject().put("dictionaries", JSONObject().put("autoUpdate", on)))
+            if (!showing) change("settings.set", JSONObject().put("dictionaries", JSONObject().put("autoUpdate", on)))
         }
         connectButton.setOnClickListener { connect(adopt = true) }
         onDone(addressField) { connect(adopt = true) }
@@ -512,13 +514,24 @@ class MiningSettingsActivity : Activity() {
 
     // ---------------------------------------------------------------- showing
 
+    /**
+     * Puts a switch where the kit has it. Its listener then keeps still: it
+     * tells the kit every press of the player, also one that comes before the
+     * answer to the press before it.
+     */
+    private fun turn(switch: Switch, on: Boolean) {
+        showing = true
+        switch.isChecked = on
+        showing = false
+    }
+
     private fun show() {
         val said = problem?.takeIf { it.isNotEmpty() } ?: popupProblem
         problemText.text = said
         problemText.visibility = if (said == null) View.GONE else View.VISIBLE
-        directSwitch.isChecked = direct
-        hideTagsSwitch.isChecked = hideTags
-        compactSwitch.isChecked = compact
+        turn(directSwitch, direct)
+        turn(hideTagsSwitch, hideTags)
+        turn(compactSwitch, compact)
 
         // Where cards go is only asked on a device that has more than one place for them.
         val places = if (targets.any { it.name == target }) targets else targets + Target(target, target)
@@ -993,7 +1006,7 @@ class MiningSettingsActivity : Activity() {
         updateButton.visibility = if (possible && !busy) View.VISIBLE else View.GONE
         autoUpdateSwitch.visibility = if (possible) View.VISIBLE else View.GONE
         autoUpdateNote.visibility = autoUpdateSwitch.visibility
-        autoUpdateSwitch.isChecked = autoUpdate
+        turn(autoUpdateSwitch, autoUpdate)
         val over = importUpdates && !busy
         showLine(updateOutcome, when {
             !over -> null
