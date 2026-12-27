@@ -215,6 +215,8 @@ struct Network {
 	FakeAnki anki;
 	std::vector<std::string> fetched;  // every address asked, in order
 	std::string dictionary_zip;        // what https://dict.example.org/words.zip gives
+	std::string dictionary_index;      // and https://dict.example.org/words.json
+	bool paid_by_amount = false;       // the only connection there is, is
 	bool audio_down = false;
 
 	HttpFetch fetch() {
@@ -225,6 +227,10 @@ struct Network {
 		fetched.push_back(request.url);
 		answer = FetchAnswer();
 		answer.final_url = request.url;
+		if (request.unmetered && paid_by_amount) {
+			answer.error = "There is no Wi-Fi";
+			return;
+		}
 		const std::string &url = request.url;
 		auto starts = [&](const char *prefix) { return url.rfind(prefix, 0) == 0; };
 		if (starts("http://anki.example.org:8765")) {
@@ -277,6 +283,9 @@ struct Network {
 			std::ofstream file(request.to_file, std::ios::binary | std::ios::trunc);
 			file << dictionary_zip;
 			if (request.progress) request.progress(1);
+		} else if (starts("https://dict.example.org/words.json")) {
+			answer.status = 200;
+			answer.body = dictionary_index;
 		} else if (starts("https://dict.example.org/missing.zip")) {
 			answer.status = 404;
 		}
@@ -691,10 +700,13 @@ void test_kit(const std::string &root) {
 	// ---- dictionaries
 	call = ask(*kit, "dict.list");
 	check(call.ok && call.result["dictionaries"].size() == 0 && call.result["import"].str("state") == "idle", "no dictionary yet");
-	check(call.result["suggested"].size() == 2 && call.result["suggested"][0].str("name") == "Jitendex" &&
-	          call.result["suggested"][0].str("url").rfind("https://", 0) == 0 && !call.result["suggested"][0].boolean("installed", true) &&
-	          call.result["suggested"][1].str("name") == "JMnedict" && !call.result["suggested"][1].boolean("installed", true),
-	      "two dictionaries are suggested, neither is there");
+	const char *suggested[] = {"Jitendex", "Kotonohate English", "Kotonohate Japanese", "JMnedict"};
+	check(call.result["suggested"].size() == 4, "four dictionaries are suggested");
+	for (size_t i = 0; i < 4; ++i) {
+		const json::Value &entry = call.result["suggested"][i];
+		check(entry.str("name") == suggested[i] && entry.str("url").rfind("https://", 0) == 0 && !entry.str("text").empty() && !entry.boolean("installed", true),
+		      std::string("none of them is there: ") + suggested[i]);
+	}
 	call = ask(*kit, "lookup", R"({"text":"食べた"})");
 	check(call.ok && call.result["results"].size() == 0, "so nothing is found");
 	std::string zip = dictionary_zip();
@@ -948,16 +960,126 @@ void test_kit(const std::string &root) {
 	check(call.ok && call.result["dictionaries"].size() == 0 && !ask(*kit, "dict.remove", R"({"id":"gone"})").ok, "a dictionary is removed");
 
 	// A suggested dictionary is known by its title, whatever its revision.
-	std::string suggested_zip = scratch + "/suggested.zip";
-	testing_zip::write_zip(suggested_zip, {{"index.json", R"({"title":"Jitendex.org [2026-11-23]","revision":"2026.11.23.0","format":3})"},
-	                                       {"term_bank_1.json", R"([["話","はなし","","n",5,["talk"],1,""]])"}});
-	call = ask(*kit, "dict.import", "{\"path\":" + json::quote(suggested_zip) + ",\"name\":\"suggested.zip\"}");
-	kit->library().wait_import();
-	call = ask(*kit, "dict.list");
-	check(call.ok && call.result["dictionaries"].size() == 1 && call.result["suggested"][0].boolean("installed") &&
-	          !call.result["suggested"][1].boolean("installed", true) && call.result["import"].str("name").empty(),
-	      "a suggested dictionary that is there is marked so");
-	ask(*kit, "dict.remove", "{\"id\":" + json::quote(call.result["dictionaries"][0].str("id")) + "}");
+	struct Known {
+		const char *title;
+		size_t suggestion;  // 4: none
+	} known[] = {{"Jitendex.org [2026-11-23]", 0}, {"言ノ果テ Words (English)", 1}, {"言ノ果テ ことば", 2}, {"JMnedict [2026-12-26]", 3},
+	             {"Jitendexter", 4}, {"言ノ果テ Kanji (English)", 4}};
+	for (const Known &row : known) {
+		std::string file = scratch + "/suggested.zip";
+		testing_zip::write_zip(file, {{"index.json", "{\"title\":" + json::quote(row.title) + R"(,"revision":"2026.11.23.0","format":3})"},
+		                              {"term_bank_1.json", R"([["話","はなし","","n",5,["talk"],1,""]])"}});
+		ask(*kit, "dict.import", "{\"path\":" + json::quote(file) + ",\"name\":\"suggested.zip\"}");
+		kit->library().wait_import();
+		call = ask(*kit, "dict.list");
+		bool right = call.ok && call.result["dictionaries"].size() == 1 && call.result["import"].str("name").empty();
+		for (size_t i = 0; i < 4; ++i) right = right && call.result["suggested"][i].boolean("installed") == (i == row.suggestion);
+		check(right, std::string("a suggested dictionary that is there is marked so: ") + row.title);
+		ask(*kit, "dict.remove", "{\"id\":" + json::quote(call.result["dictionaries"][0].str("id")) + "}");
+	}
+}
+
+// Keeping the dictionaries up to date: by the button, and by the app itself.
+void test_updates(const std::string &root) {
+	Network net;
+	MiningKit::Options options;
+	options.folder = scratch + "/updates";
+	options.resources = root + "/resources/mining";
+	options.fetch = net.fetch();
+	std::string problem;
+	auto kit = MiningKit::open(options, problem);
+	check(kit != nullptr, "a kit for the updates starts: " + problem);
+	if (!kit) return;
+
+	auto words = [](const std::string &revision, bool updatable = true) {
+		std::string index = R"({"title":"Words","format":3,"revision":)" + json::quote(revision);
+		if (updatable) index += R"(,"isUpdatable":true,"indexUrl":"https://dict.example.org/words.json","downloadUrl":"https://dict.example.org/words.zip")";
+		std::string file = scratch + "/revision.zip";
+		testing_zip::write_zip(file, {{"index.json", index + "}"}, {"term_bank_1.json", R"([["話","はなし","","n",5,["talk"],1,""]])"}});
+		return file;
+	};
+	auto publish = [&](const std::string &revision) {
+		net.dictionary_zip = read_file(words(revision));
+		net.dictionary_index = R"({"title":"Words","format":3,"revision":)" + json::quote(revision) + "}";
+	};
+	auto import = [&](const std::string &file) {
+		ask(*kit, "dict.import", "{\"path\":" + json::quote(file) + "}");
+		kit->library().wait_import();
+	};
+	// A look, and how it stands when it is over.
+	auto look = [&](const char *params = "") {
+		net.fetched.clear();
+		Call first = ask(*kit, "dict.update", params);
+		kit->library().wait_import();
+		Call after = ask(*kit, "dict.list");
+		if (!first.ok) return first;
+		return after;
+	};
+	const char *by_itself = R"({"automatic":true})";
+	auto revision = [&] { return ask(*kit, "dict.list").result["dictionaries"][0].str("revision"); };
+
+	Call call = look();
+	check(!call.ok && call.kind == "dictionary", "without a dictionary there is none to update");
+	import(words("2026.1.1", false));
+	call = look();
+	check(!call.ok && call.kind == "dictionary" && !ask(*kit, "dict.list").result["dictionaries"][0].boolean("updatable", true),
+	      "nor with one that names no address for its newer revisions");
+	check(look(by_itself).ok && net.fetched.empty(), "and the app does not ask by itself");
+
+	import(words("2026.1.1"));
+	publish("2026.2.1");
+	call = look();
+	check(call.ok && call.result["dictionaries"].size() == 1 && call.result["dictionaries"][0].boolean("updatable") && revision() == "2026.2.1" &&
+	          call.result["import"].boolean("update") && call.result["import"].str("state") == "done" && call.result["import"]["updated"].size() == 1 &&
+	          call.result["import"]["updated"][0].as_string() == "Words" && call.result["import"]["problems"].size() == 0,
+	      "a newer revision takes the place of the old one");
+	check(net.fetched == std::vector<std::string>{"https://dict.example.org/words.json", "https://dict.example.org/words.zip"} &&
+	          access((options.folder + "/dictionaries/download.zip").c_str(), F_OK) != 0,
+	      "after its index was asked, and the downloaded file goes");
+	call = look();
+	check(call.ok && call.result["import"].str("state") == "done" && call.result["import"]["updated"].size() == 0 && net.fetched.size() == 1,
+	      "a second look finds nothing newer and downloads nothing");
+	net.dictionary_index = "<html>";
+	call = look();
+	check(call.ok && call.result["import"]["problems"].size() == 1 && call.result["import"]["problems"][0].str("title") == "Words" &&
+	          call.result["import"]["problems"][0].str("error") == "The index.json of that dictionary is not JSON.",
+	      "an address that gives something else is told of");
+
+	// By itself the app looks once a week, only when words are looked up in the game and it is wanted.
+	publish("2026.3.1");
+	auto forget = [&] {
+		// As if the last look were long ago: the kit reads the list again at its start.
+		kit.reset();
+		std::string file = options.folder + "/dictionaries/dictionaries.json";
+		json::Value list = parsed(read_file(file));
+		list.set("lookAgain", 1);
+		{
+			std::ofstream out(file, std::ios::binary | std::ios::trunc);
+			out << json::write(list);
+		}
+		kit = MiningKit::open(options, problem);
+	};
+	ask(*kit, "settings.set", R"({"direct":true})");
+	check(ask(*kit, "settings.get").result["dictionaries"].boolean("autoUpdate"), "the app looks by itself unless told not to");
+	check(look(by_itself).ok && net.fetched.empty(), "not before a week is over");
+	forget();
+	ask(*kit, "settings.set", R"({"direct":false})");
+	check(look(by_itself).ok && net.fetched.empty(), "not when the game looks no words up");
+	ask(*kit, "settings.set", R"({"direct":true,"dictionaries":{"autoUpdate":false}})");
+	forget();
+	check(!ask(*kit, "settings.get").result["dictionaries"].boolean("autoUpdate", true) && look(by_itself).ok && net.fetched.empty(), "not when it is turned off, which is kept");
+	ask(*kit, "settings.set", R"({"dictionaries":{"autoUpdate":true}})");
+	net.paid_by_amount = true;
+	call = look(by_itself);
+	check(call.ok && net.fetched.size() == 1 && call.result["import"].str("state") == "idle" && revision() == "2026.2.1", "and not over a connection paid by the amount, without a word");
+	net.paid_by_amount = false;
+	call = look(by_itself);
+	check(call.ok && revision() == "2026.3.1" && call.result["import"].str("state") == "done" && call.result["import"]["updated"].size() == 1,
+	      "but as soon as there is another, and it says what is new");
+	publish("2026.4.1");
+	check(look(by_itself).ok && net.fetched.empty() && revision() == "2026.3.1", "then again after a week");
+	net.paid_by_amount = true;
+	check(look().ok && revision() == "2026.4.1", "the button looks at any time, over any connection");
 }
 
 }  // namespace
@@ -975,6 +1097,7 @@ int main(int argc, char **argv) {
 	test_word_audio();
 	test_card_note();
 	test_kit(root);
+	test_updates(root);
 	std::string remove = "rm -rf '" + scratch + "'";
 	if (system(remove.c_str()) != 0) fprintf(stderr, "could not remove %s\n", scratch.c_str());
 	printf("%s: %d checks\n", ok ? "ok" : "FAILED", checks);

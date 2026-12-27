@@ -131,11 +131,19 @@
     <string name="kit_downloading_named">Downloading %1$s…</string>
     <string name="kit_importing">Importing…</string>
     <string name="kit_importing_named">Importing %1$s…</string>
+    <string name="kit_checking">Looking for newer revisions…</string>
+    <string name="kit_checking_named">Looking for a newer revision of %1$s…</string>
+    <string name="kit_update_now">Update now</string>
+    <string name="kit_auto_update">Keep them up to date</string>
+    <string name="kit_auto_update_note">Looks for newer revisions once a week, over Wi-Fi</string>
+    <string name="kit_updated">Updated: %1$s.</string>
+    <string name="kit_nothing_newer">There is nothing newer.</string>
+    <string name="kit_update_problem">%1$s: %2$s</string>
     <string name="kit_copying">Reading %1$s…</string>
     <string name="kit_unreadable">%1$s could not be read: %2$s</string>
     <string name="kit_unreadable_nothing">the place it lies in gave nothing.</string>
     <string name="kit_stop">Stop</string>
-    <string name="kit_dictionaries_note">Dictionaries in Yomitan\'s format (zip files) are kept on this device. A word\'s meanings are shown in this order. Dictionaries of frequencies and of pitch accents count too.</string>
+    <string name="kit_dictionaries_note">Dictionaries in Yomitan\'s format (zip files) are kept on this device. A word\'s meanings are shown in this order. Dictionaries of frequencies and of pitch accents count too. One that does not say where its newer revisions are, as many do not, stays as it is.</string>
 
     <string name="kit_audio_title">Word audio</string>
     <string name="kit_audio_address">Address of an audio source</string>

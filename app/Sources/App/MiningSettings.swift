@@ -34,6 +34,8 @@ final class MiningSettingsModel: ObservableObject {
         let terms: Int
         let frequencies: Int
         let pitches: Int
+        /// Whether it says where its newer revisions are.
+        let updatable: Bool
         var enabled: Bool
 
         /// What it holds, in a few words.
@@ -96,6 +98,13 @@ final class MiningSettingsModel: ObservableObject {
     @Published var importError = ""
     /// What is downloaded, by a name the player knows, when it is a suggested dictionary.
     @Published var importName = ""
+    /// The import is a look for newer revisions of the dictionaries: what it replaced, and what it
+    /// could not ask or fetch, in sentences.
+    @Published var importUpdates = false
+    @Published var updated: [String] = []
+    @Published var updateProblems: [String] = []
+    /// The app looks for newer revisions by itself.
+    @Published var autoUpdate = true
     /// The name of a file picked in Files while it is taken over, before the import itself begins.
     @Published var reading: String?
     /// Why the last thing asked of the dictionaries did not happen; shown with them.
@@ -121,7 +130,27 @@ final class MiningSettingsModel: ObservableObject {
         }
     }
 
-    var importRunning: Bool { importState == "downloading" || importState == "importing" }
+    var importRunning: Bool { ["checking", "downloading", "importing"].contains(importState) }
+
+    /// What the import that runs is doing.
+    var importLine: String {
+        switch importState {
+        case "checking":
+            return importTitle.isEmpty ? "Looking for newer revisions…" : "Looking for a newer revision of \(importTitle)…"
+        case "downloading":
+            let name = importTitle.isEmpty ? importName : importTitle
+            return name.isEmpty ? "Downloading…" : "Downloading \(name)…"
+        default:
+            return importTitle.isEmpty ? "Importing…" : "Importing \(importTitle)…"
+        }
+    }
+
+    /// What the last look for newer revisions came to; empty without one.
+    var updateOutcome: String {
+        guard importUpdates, !importRunning else { return "" }
+        if !updated.isEmpty { return "Updated: \(updated.joined(separator: ", "))." }
+        return importState == "done" && updateProblems.isEmpty ? "There is nothing newer." : ""
+    }
 
     /// The launcher's line about all this.
     var summary: String {
@@ -184,6 +213,7 @@ final class MiningSettingsModel: ObservableObject {
         textSize = popup["textSize"] as? Int ?? 100
         hideTags = popup["hideTags"] as? Bool ?? false
         compact = popup["compact"] as? Bool ?? false
+        autoUpdate = (settings["dictionaries"] as? [String: Any])?["autoUpdate"] as? Bool ?? true
     }
 
     private func applyDictionaries(_ value: Any) {
@@ -191,7 +221,7 @@ final class MiningSettingsModel: ObservableObject {
         dictionaries = (answer["dictionaries"] as? [[String: Any]] ?? []).map {
             Installed(id: $0["id"] as? String ?? "", title: $0["title"] as? String ?? "", revision: $0["revision"] as? String ?? "",
                       terms: $0["terms"] as? Int ?? 0, frequencies: $0["frequencies"] as? Int ?? 0, pitches: $0["pitches"] as? Int ?? 0,
-                      enabled: $0["enabled"] as? Bool ?? true)
+                      updatable: $0["updatable"] as? Bool ?? false, enabled: $0["enabled"] as? Bool ?? true)
         }
         let state = answer["import"] as? [String: Any] ?? [:]
         importState = state["state"] as? String ?? "idle"
@@ -199,6 +229,11 @@ final class MiningSettingsModel: ObservableObject {
         importTitle = state["title"] as? String ?? ""
         importError = state["error"] as? String ?? ""
         importName = state["name"] as? String ?? ""
+        importUpdates = state["update"] as? Bool ?? false
+        updated = state["updated"] as? [String] ?? []
+        updateProblems = (state["problems"] as? [[String: Any]] ?? []).map {
+            "\($0["title"] as? String ?? ""): \($0["error"] as? String ?? "")"
+        }
         suggested = (answer["suggested"] as? [[String: Any]] ?? []).map {
             Suggested(name: $0["name"] as? String ?? "", text: $0["text"] as? String ?? "", url: $0["url"] as? String ?? "",
                       installed: $0["installed"] as? Bool ?? false)
@@ -488,6 +523,24 @@ final class MiningSettingsModel: ObservableObject {
 
     func download(_ address: String) async {
         _ = await dictionaryCall("dict.download", ["url": address.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    /// Looks for newer revisions of the dictionaries now.
+    func updateDictionaries() async {
+        _ = await dictionaryCall("dict.update")
+    }
+
+    /// Lets the app look for newer revisions by itself. The kit knows whether that is wanted and
+    /// due: once a week, and never over a connection that is paid by the amount.
+    func updateByItself() async {
+        guard let kit, let list = try? await kit.call("dict.update", ["automatic": true]) else { return }
+        applyDictionaries(list)
+        if importRunning { watchImport() }
+    }
+
+    func setAutoUpdate(_ on: Bool) async {
+        autoUpdate = on
+        await change("settings.set", ["dictionaries": ["autoUpdate": on]])
     }
 
     func cancelImport() async {

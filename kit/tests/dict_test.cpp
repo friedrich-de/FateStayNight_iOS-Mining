@@ -8,10 +8,15 @@
 // It reads the rules (resources/mining/transforms.json) and the rows of
 // Yomitan's conjugation tests (tests/japanese) from the repository it
 // is run in, or from the folder given as its first argument (the engine's).
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -261,7 +266,7 @@ std::string term(const std::string &expression, const std::string &reading, cons
 struct TestZip {
 	std::string title = "Test dictionary";
 	int format = 3;
-	std::string frequency_mode, index_url;
+	std::string frequency_mode, index_url, download_url, revision = "1";
 	std::vector<std::string> terms, metas, tags;  // rows as JSON, 2 rows to a bank
 	std::string styles;
 	bool has_styles = false;
@@ -274,10 +279,11 @@ struct TestZip {
 		if (own_index) {
 			if (!index.empty()) all.emplace_back("index.json", index);
 		} else if (has_index) {
-			std::string made_index = "{\"title\": " + json::quote(title) + ", \"revision\": \"1\", \"format\": " + std::to_string(format) +
+			std::string made_index = "{\"title\": " + json::quote(title) + ", \"revision\": " + json::quote(revision) + ", \"format\": " + std::to_string(format) +
 			                         ", \"author\": \"Tests\", \"attribution\": \"Made for the tests\"";
 			if (!frequency_mode.empty()) made_index += ", \"frequencyMode\": " + json::quote(frequency_mode);
 			if (!index_url.empty()) made_index += ", \"isUpdatable\": true, \"indexUrl\": " + json::quote(index_url);
+			if (!download_url.empty()) made_index += ", \"downloadUrl\": " + json::quote(download_url);
 			all.emplace_back("index.json", made_index + "}");
 		}
 		auto banks = [&](const char *prefix, const std::vector<std::string> &rows) {
@@ -882,6 +888,177 @@ void test_library() {
 	}
 }
 
+// ---------------------------------------------------------------- newer revisions
+
+void test_revisions() {
+	struct Case {
+		const char *current, *latest;
+		bool newer;
+	} cases[] = {
+	    {"2026.12.25", "2026.12.26", true},   {"2026.12.26", "2026.12.26", false}, {"2026.12.26", "2026.12.25", false},
+	    {"2026.9.1", "2026.10.1", true},      {"2026.10.1", "2026.9.1", false},    {"1.09", "1.9", false},
+	    {"99999999999999999999", "100000000000000000000", true},
+	    // Not of as many numbers, or not numbers alone: as text.
+	    {"2026.12.26", "2026.12.26.1", true}, {"2", "10.0", false},                {"rev-9", "rev-10", false},
+	    {"JMdict 2026-01-02", "JMdict 2026-01-03", true},
+	    {"1.", "2.", true},                   {"", "1", true},                     {"1", "", false},
+	};
+	for (const Case &row : cases)
+		check(is_newer_revision(row.current, row.latest) == row.newer,
+		      std::string("revision ") + row.latest + (row.newer ? " is newer than " : " is not newer than ") + row.current);
+}
+
+// Dictionaries an update asks about, at addresses made up here.
+void test_updates() {
+	std::string folder = scratch + "/updates";
+	std::map<std::string, std::string> indexes;       // what an address of an index gives
+	std::map<std::string, TestZip> zips;              // and one of a dictionary
+	std::vector<std::string> asked, downloaded;
+	std::function<void()> at_download;
+	DictionaryLibrary::UpdateSource source;
+	source.index = [&](const std::string &url, const std::atomic<bool> &) {
+		asked.push_back(url);
+		if (!indexes.count(url)) throw DictError("The address did not answer.");
+		return indexes[url];
+	};
+	source.zip = [&](const std::string &url, const std::function<void(double)> &progress, const std::atomic<bool> &stop) {
+		downloaded.push_back(url);
+		progress(0.5);
+		if (at_download) at_download();
+		if (stop) throw ImportStopped();
+		if (!zips.count(url)) throw DictError("The address answered 404.");
+		return zips[url].write("download");
+	};
+	auto updatable = [](const std::string &title, const std::string &name, const std::string &revision) {
+		TestZip zip = words(title);
+		zip.index_url = "https://dict.example/" + name + ".json";
+		zip.download_url = "https://dict.example/" + name + ".zip";
+		zip.revision = revision;
+		return zip;
+	};
+	auto index = [](const std::string &revision, const std::string &download = "") {
+		return "{\"title\":\"Any\",\"format\":3,\"revision\":" + json::quote(revision) +
+		       (download.empty() ? "" : ",\"downloadUrl\":" + json::quote(download)) + "}";
+	};
+	auto add = [](DictionaryLibrary &library, const TestZip &zip) {
+		std::string path = zip.write();
+		library.start_import("zip", [path](const std::function<void(double)> &, const std::atomic<bool> &) { return path; }, true);
+		library.wait_import();
+	};
+	auto update = [&](DictionaryLibrary &library, bool automatic = false) {
+		asked.clear();
+		downloaded.clear();
+		check(library.start_update(source, automatic), "an update starts");
+		library.wait_import();
+		return library.import_state();
+	};
+	auto revisions = [](const DictionaryLibrary &library) {
+		std::string all;
+		for (const auto &item : library.installed())
+			all += (all.empty() ? "" : ", ") + item.reader->info().title + " " + item.reader->info().revision + (item.enabled ? "" : " off");
+		return all;
+	};
+	// When the list says the app looks again, in days from now.
+	auto days = [&] {
+		json::Value list;
+		json::parse(read_file(folder + "/dictionaries.json"), list);
+		return int(std::lround((list.number("lookAgain") - double(time(nullptr))) / 86400));
+	};
+
+	{
+		DictionaryLibrary library(folder, rules);
+		check(library.update_due(), "an app that never looked is due to");
+		TestZip fixed = words("Fixed");
+		fixed.download_url = "https://dict.example/fixed.zip";
+		add(library, updatable("One [1]", "one", "2026.1.1"));
+		add(library, fixed);
+		add(library, updatable("Two", "two", "2026.1.1"));
+		add(library, updatable("Three", "three", "2026.1.1"));
+		std::string first = library.installed()[0].reader->info().id;
+		check(library.arrange({first, library.installed()[1].reader->info().id, library.installed()[2].reader->info().id, library.installed()[3].reader->info().id}, {first}),
+		      "the first is turned off");
+		check(can_update(library.installed()[0].reader->info()) && !can_update(library.installed()[1].reader->info()),
+		      "a dictionary that names no address for its revision cannot be updated");
+
+		// One is newer and says itself where it is; Two is as new as it gets; Three does not answer.
+		indexes["https://dict.example/one.json"] = index("2026.2.1", "https://dict.example/moved/one.zip");
+		zips["https://dict.example/moved/one.zip"] = updatable("One [2]", "one", "2026.2.1");
+		indexes["https://dict.example/two.json"] = index("2026.1.1");
+		ImportState state = update(library);
+		check(state.state == "done" && state.update && state.updated == std::vector<std::string>{"One [2]"} && state.problems.size() == 1 &&
+		          state.problems[0].title == "Three" && state.problems[0].error == "The address did not answer.",
+		      "an update says what it replaced and what it could not ask: " + state.state + " " + state.error);
+		check(asked.size() == 3 && downloaded == std::vector<std::string>{"https://dict.example/moved/one.zip"}, "only what is newer is downloaded, from where it is now");
+		check_eq(revisions(library), "One [2] 2026.2.1 off, Fixed 1, Two 2026.1.1, Three 2026.1.1", "the newer revision stands where the old one stood, off as it was");
+		check(!exists(scratch + "/download.zip"), "the downloaded zip is gone");
+		check(!library.update_due() && days() == 7, "the app looks by itself again in a week");
+
+		// Announced, but its download still gives the old one.
+		indexes["https://dict.example/two.json"] = index("2026.3.1");
+		zips["https://dict.example/two.zip"] = updatable("Two", "two", "2026.1.1");
+		indexes["https://dict.example/three.json"] = index("");
+		state = update(library);
+		check(state.updated.empty() && state.problems.size() == 2 &&
+		          state.problems[0].error == "Revision 2026.3.1 is announced, but its download still gives revision 2026.1.1." &&
+		          state.problems[1].error == "The address for its updates tells no revision.",
+		      "an announced revision that is not there yet is left, and an index without one is no answer");
+		check(days() == 7, "and neither is asked every day");
+
+		// A download that breaks off is tried again the next day.
+		zips.erase("https://dict.example/two.zip");
+		state = update(library, true);
+		check(state.state == "idle" && state.problems.empty() && days() == 1, "an update the app began by itself keeps quiet when it replaced nothing");
+		zips["https://dict.example/two.zip"] = updatable("Two", "two", "2026.3.1");
+		state = update(library, true);
+		check(state.state == "done" && state.updated == std::vector<std::string>{"Two"}, "and tells when it did");
+
+		// Removed while its newer revision is on the way.
+		indexes["https://dict.example/three.json"] = index("2026.2.1");
+		zips["https://dict.example/three.zip"] = updatable("Three", "three", "2026.2.1");
+		at_download = [&] { library.remove(library.installed()[3].reader->info().id); };
+		state = update(library);
+		at_download = nullptr;
+		check(state.state == "done" && state.updated.empty() && library.installed().size() == 3, "a dictionary removed meanwhile does not come back");
+		int files = 0;
+		for (const auto &file : std::filesystem::directory_iterator(folder)) files += file.path().extension() != ".json";
+		check(files == 3, "and leaves no file");
+
+		// Stopped while it downloads.
+		indexes["https://dict.example/one.json"] = index("2026.4.1", "https://dict.example/moved/one.zip");
+		indexes["https://dict.example/two.json"] = index("2026.4.1");
+		at_download = [&] {
+			check(library.import_state().state == "downloading" && library.import_state().title == "One [2]" && library.import_state().progress == 0.5,
+			      "an update says which dictionary it downloads and how far it is");
+			check(!library.start_import("other", nullptr, false) && !library.start_update(source, true), "nothing else starts meanwhile");
+			library.cancel_import();
+		};
+		state = update(library);
+		at_download = nullptr;
+		check(state.state == "failed" && state.error == "The update was stopped." && downloaded.size() == 1, "an update can be stopped, and asks no further");
+		check_eq(revisions(library), "One [2] 2026.2.1 off, Fixed 1, Two 2026.3.1", "what was there stays");
+	}
+	{
+		DictionaryLibrary library(folder, rules);
+		check(!library.update_due(), "when it looked last is known at the next start");
+		indexes.clear();
+		std::string list = read_file(folder + "/dictionaries.json");
+		ImportState state = update(library, true);
+		check(state.state == "idle" && asked.size() == 2 && read_file(folder + "/dictionaries.json") == list, "a look nobody answered, as without a network, counts for none");
+	}
+	for (const char *again : {"1", "99999999999", "\"soon\"", "1e300"}) {
+		json::Value list;
+		json::parse(read_file(folder + "/dictionaries.json"), list);
+		json::Value value;
+		json::parse(again, value);
+		list.set("lookAgain", value);
+		{
+			std::ofstream out(folder + "/dictionaries.json", std::ios::binary | std::ios::trunc);
+			out << json::write(list);
+		}
+		check(DictionaryLibrary(folder, rules).update_due(), std::string("a time gone by, or one that cannot be, is due: ") + again);
+	}
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -899,6 +1076,8 @@ int main(int argc, char **argv) {
 		test_odd_zips();
 		test_lookup();
 		test_library();
+		test_revisions();
+		test_updates();
 	}
 	std::string clean = "rm -rf '" + scratch + "'";
 	if (system(clean.c_str()) != 0) fprintf(stderr, "could not remove %s\n", scratch.c_str());

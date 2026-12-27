@@ -31,6 +31,11 @@ struct ImportStopped : std::runtime_error {
 	ImportStopped() : std::runtime_error("The import was stopped.") {}
 };
 
+// Reads the text of an index.json. A DictError says why it is not one.
+DictionaryInfo read_index(const std::string &text);
+// Reads the index.json in a dictionary's zip.
+DictionaryInfo read_zip_index(const std::string &zip_path);
+
 // The media type of a picture a definition may show, by its path; empty for any other file.
 std::string media_type_of(const std::string &path);
 

@@ -16,7 +16,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 
-import { fakeAnki, fakeAudioSource, PICTURES, smallDictionary } from './fakes.mjs';
+import { fakeAnki, fakeAudioSource, PICTURES, smallDictionary, updatedDictionary, updatedIndex } from './fakes.mjs';
 
 const words = process.argv.slice(2).map((word) => {
   const [expression, reading = '', rules = 'n'] = word.split(':');
@@ -31,14 +31,24 @@ const anki = await fakeAnki(port, process.env.ORE_NEIGHBOUR_KEY ?? '');
 const audio = await fakeAudioSource(port + 1);
 const zip = smallDictionary(words);
 const dictionary = createServer((request, answer) => {
-  answer.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': zip.length });
-  answer.end(zip);
+  const { pathname } = new URL(request.url, 'http://neighbour');
+  const here = `http://${request.headers.host}`;
+  if (pathname === '/updated-words.json') {
+    answer.writeHead(200, { 'Content-Type': 'application/json' });
+    answer.end(JSON.stringify(updatedIndex(here, 2)));
+    return;
+  }
+  const file = { '/updated-words-1.zip': 1, '/updated-words-2.zip': 2 }[pathname];
+  const sent = file ? updatedDictionary(here, file) : zip;
+  answer.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': sent.length });
+  answer.end(sent);
 });
 await new Promise((done) => dictionary.listen(port + 2, '127.0.0.1', done));
 
 console.log(`AnkiConnect:  ${anki.url}`);
 console.log(`word audio:   ${audio.address}`);
 console.log(`a dictionary: http://127.0.0.1:${port + 2}/test-words.zip`);
+console.log(`an older one: http://127.0.0.1:${port + 2}/updated-words-1.zip (it names the address of its newer revision)`);
 
 let told = 0;
 const kept = new Set();

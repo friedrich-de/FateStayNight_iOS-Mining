@@ -231,3 +231,27 @@ export function smallDictionary(extraWords = []) {
     'img/dot.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'),
   });
 }
+
+/** The index of a dictionary that can be updated, served at the address given, in one of its revisions. */
+export function updatedIndex(address, revision) {
+  return {
+    title: 'Updated Words',
+    revision: `2026.12.${revision}`,
+    format: 3,
+    isUpdatable: true,
+    indexUrl: `${address}/updated-words.json`,
+    downloadUrl: `${address}/updated-words-2.zip`,
+  };
+}
+
+/** That dictionary: a word in its first revision, one more in its second. */
+export function updatedDictionary(address, revision) {
+  const words = [
+    ['新しい', 'あたらしい', '', 'adj-i', 0, ['new'], 1, ''],
+    ['更新', 'こうしん', '', 'n', 0, ['update'], 2, ''],
+  ];
+  return zipOf({
+    'index.json': JSON.stringify(updatedIndex(address, revision)),
+    'term_bank_1.json': JSON.stringify(words.slice(0, revision)),
+  });
+}

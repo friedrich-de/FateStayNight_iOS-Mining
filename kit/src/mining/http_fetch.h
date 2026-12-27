@@ -22,6 +22,7 @@ struct FetchRequest {
 	std::string to_file;               // the answer goes into this file instead of `body`
 	std::function<void(double)> progress;       // of a download, from 0 to 1, when its length is known
 	const std::atomic<bool> *stop = nullptr;    // set to give the request up
+	bool unmetered = false;                     // only over a connection that is not paid by the amount, as Wi-Fi mostly is
 };
 
 struct FetchAnswer {

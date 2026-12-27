@@ -216,9 +216,7 @@ struct MiningSettingsView: View {
             .onMove { from, to in model.move(from: from, to: to) }
             if model.importRunning {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(model.importState == "downloading"
-                        ? (model.importName.isEmpty ? "Downloading…" : "Downloading \(model.importName)…")
-                        : model.importTitle.isEmpty ? "Importing…" : "Importing \(model.importTitle)…")
+                    Text(model.importLine)
                     ProgressView(value: min(max(model.importProgress, 0), 1))
                 }
                 Button("Stop", role: .destructive) { Task { await model.cancelImport() } }
@@ -245,6 +243,29 @@ struct MiningSettingsView: View {
                     downloadAddress = ""
                     askingAddress = true
                 }
+                if model.dictionaries.contains(where: \.updatable) {
+                    Button("Update now") { Task { await model.updateDictionaries() } }
+                }
+            }
+            if model.dictionaries.contains(where: \.updatable) {
+                Toggle(isOn: Binding(get: { model.autoUpdate }, set: { on in
+                    Task { await model.setAutoUpdate(on) }
+                })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keep them up to date")
+                        Text("Looks for newer revisions once a week, over Wi-Fi").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if !model.updateOutcome.isEmpty {
+                Text(model.updateOutcome).font(.footnote).foregroundStyle(.secondary)
+            }
+            if !model.importRunning {
+                ForEach(model.updateProblems, id: \.self) { problem in
+                    Label(problem, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
             }
             if model.importState == "failed", !model.importError.isEmpty {
                 Label(model.importError, systemImage: "exclamationmark.triangle.fill")
@@ -259,7 +280,7 @@ struct MiningSettingsView: View {
         } header: {
             Text("Dictionaries")
         } footer: {
-            Text("Dictionaries in Yomitan's format (zip files) are kept on this device. A word's meanings are shown in this order; swipe one away to remove it. Dictionaries of frequencies and of pitch accents count too.")
+            Text("Dictionaries in Yomitan's format (zip files) are kept on this device. A word's meanings are shown in this order; swipe one away to remove it. Dictionaries of frequencies and of pitch accents count too. One that does not say where its newer revisions are, as many do not, stays as it is.")
         }
     }
 
