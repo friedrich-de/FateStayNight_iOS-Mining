@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// this device, and the mining setup.
 struct LauncherView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingImporter = false
     @State private var showingMining = false
     @AppStorage(GamePaths.keepsPlaceKey) private var keepsPlace = true
@@ -51,7 +52,13 @@ struct LauncherView: View {
             if ProcessInfo.processInfo.environment["FSN_PICK"] != nil { showingImporter = true }
             #endif
         }
-        .task { await mining.load() }
+        .task {
+            await mining.load()
+            await mining.updateByItself()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await mining.updateByItself() } }
+        }
         // The settings are long: they get the whole screen, not a sheet's part of it.
         .fullScreenCover(isPresented: $showingMining) { MiningSettingsView(model: mining) }
         .sheet(isPresented: $showingImporter) {

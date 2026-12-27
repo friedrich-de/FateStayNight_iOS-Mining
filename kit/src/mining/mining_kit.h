@@ -60,6 +60,7 @@ struct KitSettings {
 	std::vector<std::string> tags{"vn-miner"};
 	int text_size = 100;  // of the popup, in percent
 	bool hide_tags = false, compact = false;
+	bool update_dictionaries = true;  // the app looks for newer revisions of them by itself
 
 	json::Value to_json() const;
 	// Takes over what `patch` names and leaves the rest.
@@ -133,6 +134,7 @@ private:
 	json::Value card_known(const json::Value &params);
 	json::Value card_add(const json::Value &params);
 	json::Value dict_list() const;
+	json::Value dict_update(bool automatic);
 
 	Options options_;
 	std::unique_ptr<dict::DictionaryLibrary> library_;

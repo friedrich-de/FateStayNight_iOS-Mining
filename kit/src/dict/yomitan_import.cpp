@@ -141,32 +141,6 @@ json::Value value_of(std::string_view text) {
 	return v;
 }
 
-DictionaryInfo read_index(const std::string &text) {
-	json::Value root;
-	if (!json::parse(text, root, 1024)) throw DictError("The index.json of that dictionary is not JSON.");
-	if (!root.is_object()) throw DictError("The index.json of that dictionary is not an object.");
-	DictionaryInfo info;
-	info.title = trimmed(root.str("title"));
-	if (info.title.empty() || utf8::length16(info.title) > 256) throw DictError("That dictionary has no title in its index.json.");
-	int format = 0;
-	for (const char *name : {"format", "version"})
-		if (root[name].as_int(format)) break;
-	if (format < 1 || format > 3)
-		throw DictError("That dictionary is in a format this app does not read (format " + std::to_string(format) + "; it reads 1 to 3).");
-	info.format = format;
-	info.revision = root.str("revision");
-	info.author = root.str("author");
-	info.url = root.str("url");
-	info.description = root.str("description");
-	info.attribution = root.str("attribution");
-	info.frequency_mode = root.str("frequencyMode");
-	info.source_language = root.str("sourceLanguage");
-	info.target_language = root.str("targetLanguage");
-	if (root.boolean("isUpdatable")) info.index_url = root.str("indexUrl");
-	info.download_url = root.str("downloadUrl");
-	return info;
-}
-
 // What a bank of words came to.
 struct Words {
 	TermBatch batch;
@@ -373,10 +347,20 @@ std::string now_utc() {
 	return buffer;
 }
 
+std::unique_ptr<ZipReader> open_zip(const std::string &path) {
+	auto zip = ZipReader::open(path);
+	if (!zip) throw DictError("That file is not a zip. A Yomitan dictionary is a zip with an index.json in it.");
+	return zip;
+}
+
+DictionaryInfo index_of(ZipReader &zip, const Entry *index) {
+	if (!index) throw DictError("That zip has no index.json at its top, so it is not a Yomitan dictionary.");
+	return read_index(read(zip, *index, kMaxSmallFileBytes));
+}
+
 DictionaryInfo import_into(const std::string &zip_path, const std::string &database_path, const std::string &id,
                            const std::function<void(double)> &progress, const std::atomic<bool> &stop) {
-	auto zip = ZipReader::open(zip_path);
-	if (!zip) throw DictError("That file is not a zip. A Yomitan dictionary is a zip with an index.json in it.");
+	auto zip = open_zip(zip_path);
 
 	std::vector<const Entry *> files;
 	uint64_t unpacked = 0;
@@ -389,8 +373,7 @@ DictionaryInfo import_into(const std::string &zip_path, const std::string &datab
 		if (entry.name == "styles.css" && !css) css = &entry;
 	}
 	if (unpacked > kMaxTotalBytes) throw DictError("That dictionary is too large to import.");
-	if (!index) throw DictError("That zip has no index.json at its top, so it is not a Yomitan dictionary.");
-	DictionaryInfo info = read_index(read(*zip, *index, kMaxSmallFileBytes));
+	DictionaryInfo info = index_of(*zip, index);
 	info.id = id;
 
 	auto terms = banks(files, "term_bank_"), metas = banks(files, "term_meta_bank_"), tags = banks(files, "tag_bank_");
@@ -467,6 +450,40 @@ DictionaryInfo import_into(const std::string &zip_path, const std::string &datab
 }
 
 }  // namespace
+
+DictionaryInfo read_index(const std::string &text) {
+	json::Value root;
+	if (!json::parse(text, root, 1024)) throw DictError("The index.json of that dictionary is not JSON.");
+	if (!root.is_object()) throw DictError("The index.json of that dictionary is not an object.");
+	DictionaryInfo info;
+	info.title = trimmed(root.str("title"));
+	if (info.title.empty() || utf8::length16(info.title) > 256) throw DictError("That dictionary has no title in its index.json.");
+	int format = 0;
+	for (const char *name : {"format", "version"})
+		if (root[name].as_int(format)) break;
+	if (format < 1 || format > 3)
+		throw DictError("That dictionary is in a format this app does not read (format " + std::to_string(format) + "; it reads 1 to 3).");
+	info.format = format;
+	info.revision = root.str("revision");
+	info.author = root.str("author");
+	info.url = root.str("url");
+	info.description = root.str("description");
+	info.attribution = root.str("attribution");
+	info.frequency_mode = root.str("frequencyMode");
+	info.source_language = root.str("sourceLanguage");
+	info.target_language = root.str("targetLanguage");
+	if (root.boolean("isUpdatable")) info.index_url = root.str("indexUrl");
+	info.download_url = root.str("downloadUrl");
+	return info;
+}
+
+DictionaryInfo read_zip_index(const std::string &zip_path) {
+	auto zip = open_zip(zip_path);
+	const Entry *index = nullptr;
+	for (const Entry &entry : zip->entries())
+		if (!index && entry.name == "index.json") index = &entry;
+	return index_of(*zip, index);
+}
 
 std::string media_type_of(const std::string &path) {
 	size_t dot = path.rfind('.');

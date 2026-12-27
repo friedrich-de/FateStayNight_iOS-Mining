@@ -12,8 +12,8 @@ on 9 December 2026, has [a section of its own](#android) at the end.
 
 | Check | Result |
 |---|---|
-| `build/kit/dict_test kit` (dictionaries, import, Yomitan's inflection tests) | 1,666 checks pass |
-| `build/kit/kit_test kit` (the kit against a made-up AnkiConnect and audio source) | 195 checks pass |
+| `build/kit/dict_test kit` (dictionaries, import and updates, Yomitan's inflection tests) | 1,711 checks pass |
+| `build/kit/kit_test kit` (the kit against a made-up AnkiConnect and audio source) | 220 checks pass |
 | `build/kit/anki_app_test`, `build/kit/anki_target_test kit` | 189 and 100 checks pass |
 | `node --test kit/tests/page/*.test.mjs` (the popup page's arithmetic) | 12 pass |
 | `app/Tests/FolderImportTests.swift` (the import from Files: what is copied, what is refused) | 9 checks pass |

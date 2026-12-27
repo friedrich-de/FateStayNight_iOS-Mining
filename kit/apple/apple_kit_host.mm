@@ -87,6 +87,11 @@
 	NSString *method = [NSString stringWithUTF8String:request.method.c_str()];
 	message.HTTPMethod = method.length ? method : @"GET";
 	message.timeoutInterval = std::max(1, request.timeout_ms) / 1000.0;
+	if (request.unmetered) {
+		// Neither mobile data nor a phone's hotspot, nor a network the player set to save data.
+		message.allowsExpensiveNetworkAccess = NO;
+		message.allowsConstrainedNetworkAccess = NO;
+	}
 	for (const auto &header : request.headers) {
 		NSString *name = [NSString stringWithUTF8String:header.first.c_str()];
 		NSString *value = [NSString stringWithUTF8String:header.second.c_str()];

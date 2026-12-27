@@ -139,9 +139,9 @@ object Native {
 
     @JvmStatic
     fun kitFetch(method: ByteArray, url: ByteArray, headers: Array<ByteArray>, body: ByteArray?, timeoutMs: Int,
-                 maxBytes: Long, toFile: ByteArray?, handle: Long): ByteArray =
+                 maxBytes: Long, toFile: ByteArray?, unmetered: Boolean, handle: Long): ByteArray =
         KitHttp.fetch(String(method, Charsets.UTF_8), String(url, Charsets.UTF_8), headers, body, timeoutMs, maxBytes,
-                      toFile?.let { String(it, Charsets.UTF_8) }, handle)
+                      toFile?.let { String(it, Charsets.UTF_8) }, unmetered, handle)
 
     /** 16-bit samples, [channels] in turn, as AAC in an MPEG-4 file; null when this device cannot. */
     @JvmStatic

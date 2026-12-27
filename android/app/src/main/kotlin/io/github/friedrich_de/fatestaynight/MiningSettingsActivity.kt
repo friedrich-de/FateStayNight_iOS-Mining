@@ -52,7 +52,7 @@ class MiningSettingsActivity : Activity() {
     private class Role(val role: String, val label: String, val detail: String)
 
     private data class Installed(val id: String, val title: String, val terms: Int, val frequencies: Int,
-                                 val pitches: Int, val enabled: Boolean)
+                                 val pitches: Int, val updatable: Boolean, val enabled: Boolean)
 
     /** A dictionary the kit offers to download with one tap. */
     private data class Suggested(val name: String, val text: String, val url: String, val installed: Boolean)
@@ -103,6 +103,15 @@ class MiningSettingsActivity : Activity() {
     private var importError = ""
     /** What is downloaded, by a name the player knows, when it is a suggested dictionary. */
     private var importName = ""
+    /**
+     * The import is a look for newer revisions of the dictionaries: what it replaced, and what it
+     * could not ask or fetch, in sentences.
+     */
+    private var importUpdates = false
+    private var updated: List<String> = emptyList()
+    private var updateProblems: List<String> = emptyList()
+    /** The app looks for newer revisions by itself. */
+    private var autoUpdate = true
     /** The picked file's name while it is imported; empty for a download, whose source is its address. */
     private var importFileName = ""
     private var suggested: List<Suggested> = emptyList()
@@ -165,6 +174,11 @@ class MiningSettingsActivity : Activity() {
     private lateinit var importErrorText: TextView
     private lateinit var suggestedRows: LinearLayout
     private lateinit var dictionaryProblemText: TextView
+    private lateinit var updateButton: Button
+    private lateinit var autoUpdateSwitch: Switch
+    private lateinit var autoUpdateNote: TextView
+    private lateinit var updateOutcome: TextView
+    private lateinit var updateProblemsText: TextView
     private lateinit var audioField: EditText
     private lateinit var audioButton: Button
     private lateinit var audioWorking: ProgressBar
@@ -210,6 +224,11 @@ class MiningSettingsActivity : Activity() {
         importErrorText = findViewById(R.id.import_error)
         suggestedRows = findViewById(R.id.suggested)
         dictionaryProblemText = findViewById(R.id.dictionary_problem)
+        updateButton = findViewById(R.id.update_now)
+        autoUpdateSwitch = findViewById(R.id.auto_update)
+        autoUpdateNote = findViewById(R.id.auto_update_note)
+        updateOutcome = findViewById(R.id.update_outcome)
+        updateProblemsText = findViewById(R.id.update_problems)
         audioField = findViewById(R.id.audio_address)
         audioButton = findViewById(R.id.audio_check_button)
         audioWorking = findViewById(R.id.audio_working)
@@ -231,6 +250,9 @@ class MiningSettingsActivity : Activity() {
         compactSwitch.setOnCheckedChangeListener { _, on ->
             if (on != compact) change("settings.set", JSONObject().put("popup", JSONObject().put("compact", on)))
         }
+        autoUpdateSwitch.setOnCheckedChangeListener { _, on ->
+            if (on != autoUpdate) change("settings.set", JSONObject().put("dictionaries", JSONObject().put("autoUpdate", on)))
+        }
         connectButton.setOnClickListener { connect(adopt = true) }
         onDone(addressField) { connect(adopt = true) }
         onDone(keyField) { connect(adopt = true) }
@@ -244,6 +266,7 @@ class MiningSettingsActivity : Activity() {
             startActivityForResult(pick, REQUEST_DICTIONARY)
         }
         importAddress.setOnClickListener { askAddress() }
+        updateButton.setOnClickListener { dictionaryCall("dict.update") }
         importStop.setOnClickListener {
             stopping = true
             show()
@@ -431,13 +454,14 @@ class MiningSettingsActivity : Activity() {
         textSize = popup.optInt("textSize", 100)
         hideTags = popup.optBoolean("hideTags")
         compact = popup.optBoolean("compact")
+        autoUpdate = settings.optJSONObject("dictionaries")?.optBoolean("autoUpdate", true) ?: true
     }
 
     private fun takeDictionaries(answer: JSONObject) {
         val list = answer.optJSONArray("dictionaries") ?: JSONArray()
         dictionaries = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.map {
             Installed(it.optString("id"), it.optString("title"), it.optInt("terms"), it.optInt("frequencies"),
-                      it.optInt("pitches"), it.optBoolean("enabled", true))
+                      it.optInt("pitches"), it.optBoolean("updatable"), it.optBoolean("enabled", true))
         }
         val state = answer.optJSONObject("import") ?: JSONObject()
         importState = state.optString("state", "idle")
@@ -445,6 +469,13 @@ class MiningSettingsActivity : Activity() {
         importTitle = state.optString("title")
         importError = state.optString("error")
         importName = state.optString("name")
+        importUpdates = state.optBoolean("update")
+        val newer = state.optJSONArray("updated") ?: JSONArray()
+        updated = (0 until newer.length()).map { newer.optString(it) }
+        val failures = state.optJSONArray("problems") ?: JSONArray()
+        updateProblems = (0 until failures.length()).mapNotNull { failures.optJSONObject(it) }.map {
+            getString(R.string.kit_update_problem, it.optString("title"), it.optString("error"))
+        }
         importFileName = state.optString("source").takeIf { "://" !in it }.orEmpty()
         val offered = answer.optJSONArray("suggested") ?: JSONArray()
         suggested = (0 until offered.length()).mapNotNull { offered.optJSONObject(it) }.map {
@@ -452,7 +483,8 @@ class MiningSettingsActivity : Activity() {
         }
     }
 
-    private val importRunning: Boolean get() = importState == "downloading" || importState == "importing"
+    private val importRunning: Boolean
+        get() = importState == "checking" || importState == "downloading" || importState == "importing"
 
     /**
      * A call that answers with the settings as they are now. [after] runs once
@@ -934,8 +966,12 @@ class MiningSettingsActivity : Activity() {
         importAddress.visibility = if (busy) View.GONE else View.VISIBLE
         importStateText.text = when {
             reading != null -> getString(R.string.kit_copying, reading)
-            importState == "downloading" && importName.isNotEmpty() -> getString(R.string.kit_downloading_named, importName)
-            importState == "downloading" -> getString(R.string.kit_downloading)
+            importState == "checking" && importTitle.isEmpty() -> getString(R.string.kit_checking)
+            importState == "checking" -> getString(R.string.kit_checking_named, importTitle)
+            // An update knows the title of what it downloads.
+            importState == "downloading" -> importTitle.ifEmpty { importName }.let {
+                if (it.isEmpty()) getString(R.string.kit_downloading) else getString(R.string.kit_downloading_named, it)
+            }
             // The dictionary's title is only known once it is in; until then its name, or the file's.
             else -> importTitle.ifEmpty { importName }.ifEmpty { importFileName }.let {
                 if (it.isEmpty()) getString(R.string.kit_importing) else getString(R.string.kit_importing_named, it)
@@ -948,6 +984,24 @@ class MiningSettingsActivity : Activity() {
         importErrorText.text = importError
         importErrorText.visibility = if (failed) View.VISIBLE else View.GONE
         showLine(dictionaryProblemText, dictionaryProblem)
+        showUpdates(busy)
+    }
+
+    /** Keeping the dictionaries up to date: only where one of them says where its newer revisions are. */
+    private fun showUpdates(busy: Boolean) {
+        val possible = dictionaries.any { it.updatable }
+        updateButton.visibility = if (possible && !busy) View.VISIBLE else View.GONE
+        autoUpdateSwitch.visibility = if (possible) View.VISIBLE else View.GONE
+        autoUpdateNote.visibility = autoUpdateSwitch.visibility
+        autoUpdateSwitch.isChecked = autoUpdate
+        val over = importUpdates && !busy
+        showLine(updateOutcome, when {
+            !over -> null
+            updated.isNotEmpty() -> getString(R.string.kit_updated, updated.joinToString(", "))
+            importState == "done" && updateProblems.isEmpty() -> getString(R.string.kit_nothing_newer)
+            else -> null
+        })
+        showLine(updateProblemsText, if (over) updateProblems.joinToString("\n") else null)
     }
 
     /** What a dictionary holds, in a few words. */

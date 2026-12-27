@@ -205,6 +205,9 @@ class LauncherActivity : Activity() {
         val context = applicationContext
         MiningKit.work.execute {
             val (line, on) = MiningSettingsActivity.summary(context)
+            // The app keeps the dictionaries up to date by itself. The kit knows whether that is wanted and due:
+            // once a week, and never over a connection that is paid by the amount.
+            MiningKit.callRaw("dict.update", """{"automatic":true}""")
             main.post {
                 if (asked != kitAsked || isDestroyed) return@post
                 kitSummary.text = line.ifEmpty { getString(R.string.kit_note) }

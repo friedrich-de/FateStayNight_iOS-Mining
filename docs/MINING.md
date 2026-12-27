@@ -22,12 +22,20 @@ In the launcher, under "Mining in the game", press **Set up…**.
      given by its IP address, a name without dots or one ending in `.local`; iOS then asks once for access to the
      local network.
 2. **Dictionaries.** "Add Jitendex" downloads the newest release of [Jitendex](https://jitendex.org) (Japanese to
-   English) from its makers and imports it; "Add JMnedict" does the same for the names of people and places. Any
-   other dictionary in [Yomitan](https://yomitan.wiki/dictionaries/)'s format you import as the zip file it comes in:
-   from the Files app, or by its address (`https://`). Dictionaries of words, of frequencies and of pitch accents
+   English) from its makers and imports it. The other buttons do the same for
+   [Kotonohate](https://github.com/friedrich-de/kotonohate) (言ノ果テ), once with its words explained in English and
+   once in Japanese, and for JMnedict, the names of people and places. Any other dictionary in
+   [Yomitan](https://yomitan.wiki/dictionaries/)'s format you import as the zip file it comes in: from the Files
+   app, or by its address (`https://`). Dictionaries of words, of frequencies and of pitch accents
    all count. A word's meanings are shown in the order of the list, and a card gets the meaning of the first; Edit
    changes the order, and a swipe removes a dictionary. Importing a large dictionary takes a few seconds and can be
    stopped.
+   * **They stay up to date.** A dictionary can say where its newest revision is told, as the four above do. Once
+     a week, when the launcher opens, the app asks there and puts a newer revision in the place of the old one, in
+     the same spot of the list and on or off as it was. It does so over Wi-Fi only, and only while words are looked
+     up in the game. **Update now** asks at once over any connection and says what was updated and what could not be
+     asked; **Keep them up to date** turns the weekly look off. A dictionary that says nothing of newer revisions,
+     as many do not, stays as it is: import its newer zip yourself.
 3. **Word audio** (optional). The address of an audio source as Yomitan takes a custom one, with `{term}` and
    `{reading}` where the word and its reading go. It may answer with a sound or with Yomitan's list of sounds. Check
    asks it for 食べる and keeps an address that answers.

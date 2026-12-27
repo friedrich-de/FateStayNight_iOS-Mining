@@ -1,5 +1,6 @@
 package io.github.friedrich_de.fatestaynight
 
+import android.net.ConnectivityManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -25,6 +26,7 @@ internal object KitHttp {
     private const val HOPS = 5
 
     private const val GIVEN_UP = "The request was given up."
+    private const val METERED = "Only a connection that is paid by the amount is there."
     private const val LOOK_MS = 150L
 
     private class Answer {
@@ -82,12 +84,17 @@ internal object KitHttp {
      * for an answer longer than [maxBytes], both little-endian 32-bit numbers;
      * the answer's type, where it came from and why none came, each behind
      * its length; then the body. [headers] holds names and values in turn.
-     * With [toFile] a good answer's body goes into that file. [handle] is
-     * what [Native.fetchStep] takes.
+     * With [toFile] a good answer's body goes into that file. With [unmetered]
+     * nothing is asked over a connection that is paid by the amount. [handle]
+     * is what [Native.fetchStep] takes.
      */
     fun fetch(method: String, url: String, headers: Array<ByteArray>, body: ByteArray?, timeoutMs: Int, maxBytes: Long,
-              toFile: String?, handle: Long): ByteArray {
+              toFile: String?, unmetered: Boolean, handle: Long): ByteArray {
         val answer = Answer()
+        if (unmetered && metered()) {
+            answer.error = METERED
+            return pack(answer)
+        }
         var whole = false
         val watch = Watch(handle)
         watch.start()
@@ -117,6 +124,10 @@ internal object KitHttp {
         if (!whole && toFile != null) File(toFile).delete()
         return pack(answer)
     }
+
+    /** Whether the connection is paid by the amount, as mobile data mostly is. One Android says nothing of counts as one. */
+    private fun metered(): Boolean =
+        MiningKit.context?.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
 
     /** True when the answer arrived whole. */
     private fun run(method: String, url: String, headers: Array<ByteArray>, body: ByteArray?, timeout: Int,

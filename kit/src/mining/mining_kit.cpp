@@ -23,15 +23,25 @@ namespace {
 const int kTextSizes[] = {70, 80, 90, 100, 115, 130};
 const size_t kMaxName = 300, kMaxFields = 200, kMaxTags = 20;
 const uint64_t kMaxDictionaryDownload = 4ull * 1024 * 1024 * 1024;
+const char kImportRuns[] = "A dictionary is being imported already. Wait for it, or stop it.";
 
-// Dictionaries a player adds with one tap, the same as VN Mining Server's page offers: free, and
-// the ones most people use. Each address always gives the newest release.
+// Dictionaries a player adds with one tap, the same as VN Mining Server's page offers, all free.
+// Each address always gives the newest release, and `title` is what the dictionary's own title
+// begins with, whatever its revision.
 struct Suggestion {
-	const char *name, *text, *url;
+	const char *name, *text, *title, *url;
 };
 const Suggestion kSuggested[] = {
-    {"Jitendex", "Japanese to English", "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip"},
-    {"JMnedict", "Names of people and places", "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip"},
+    {"Jitendex", "Japanese to English", "Jitendex",
+     "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip"},
+    // 言ノ果テ Words (English)
+    {"Kotonohate English", "Words explained in English", "\xE8\xA8\x80\xE3\x83\x8E\xE6\x9E\x9C\xE3\x83\x86 Words",
+     "https://github.com/friedrich-de/kotonohate/releases/latest/download/terms-en.zip"},
+    // 言ノ果テ ことば
+    {"Kotonohate Japanese", "Words explained in Japanese", "\xE8\xA8\x80\xE3\x83\x8E\xE6\x9E\x9C\xE3\x83\x86 \xE3\x81\x93\xE3\x81\xA8\xE3\x81\xB0",
+     "https://github.com/friedrich-de/kotonohate/releases/latest/download/terms-ja.zip"},
+    {"JMnedict", "Names of people and places", "JMnedict",
+     "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip"},
 };
 
 std::string lower(std::string s) {
@@ -54,6 +64,40 @@ bool read_file(const std::string &path, std::string &out) {
 	text << file.rdbuf();
 	out = text.str();
 	return true;
+}
+
+bool is_web_address(const std::string &url) {
+	std::string start = lower(url.substr(0, 8));
+	return start.rfind("http://", 0) == 0 || start.rfind("https://", 0) == 0;
+}
+
+// Sends a request for a dictionary or its index and gives the answer when it is a good one. Else a
+// DictError says why there is none.
+FetchAnswer fetch_or_throw(const HttpFetch &fetch, const FetchRequest &request) {
+	if (!fetch) throw dict::DictError("This build cannot download.");
+	FetchAnswer answer;
+	fetch(request, answer);
+	bool stopped = request.stop && request.stop->load();
+	bool taken = answer.status >= 200 && answer.status < 300 && !answer.too_large && !stopped;
+	if (!taken && !request.to_file.empty()) ::remove(request.to_file.c_str());
+	if (stopped) throw dict::ImportStopped();
+	if (answer.too_large) throw dict::DictError(request.to_file.empty() ? "The address gives something else than it should." : "That file is too large to be a dictionary.");
+	if (answer.status <= 0) throw dict::DictError(answer.error.empty() ? "The address did not answer." : "The address did not answer (" + answer.error + ").");
+	if (!taken) throw dict::DictError("The address answered " + std::to_string(answer.status) + ".");
+	return answer;
+}
+
+// The request that downloads a dictionary into a file.
+FetchRequest dictionary_request(const std::string &url, const std::string &to, const std::function<void(double)> &progress,
+                                const std::atomic<bool> &stop) {
+	FetchRequest request;
+	request.url = url;
+	request.to_file = to;
+	request.max_bytes = kMaxDictionaryDownload;
+	request.timeout_ms = 30000;
+	request.progress = progress;
+	request.stop = &stop;
+	return request;
 }
 
 json::Value names_json(const std::vector<std::string> &names) {
@@ -116,6 +160,7 @@ json::Value KitSettings::to_json() const {
 	popup.set("textSize", text_size);
 	popup.set("hideTags", hide_tags);
 	popup.set("compact", compact);
+	value.set("dictionaries", json::Value::object()).set("autoUpdate", update_dictionaries);
 	return value;
 }
 
@@ -159,6 +204,7 @@ void KitSettings::merge(const json::Value &patch) {
 	}
 	if (popup["hideTags"].is_bool()) hide_tags = popup["hideTags"].as_bool();
 	if (popup["compact"].is_bool()) compact = popup["compact"].as_bool();
+	if (patch["dictionaries"]["autoUpdate"].is_bool()) update_dictionaries = patch["dictionaries"]["autoUpdate"].as_bool();
 }
 
 // ---------------------------------------------------------------- start
@@ -404,37 +450,22 @@ json::Value MiningKit::dispatch(const std::string &method, const json::Value &pa
 		if (name.empty()) name = path.substr(path.find_last_of('/') + 1);
 		bool remove_zip = params.boolean("remove");
 		if (!library_->start_import(name, [path](const std::function<void(double)> &, const std::atomic<bool> &) { return path; }, remove_zip))
-			throw Failure{"A dictionary is being imported already. Wait for it, or stop it.", "busy"};
+			throw Failure{kImportRuns, "busy"};
 		return dict_list();
 	}
 	if (method == "dict.download") {
 		std::string url = trimmed(params.str("url"));
-		std::string start = lower(url.substr(0, 8));
-		if (start.rfind("http://", 0) != 0 && start.rfind("https://", 0) != 0) throw Failure{"That is not an http or https address.", "address"};
+		if (!is_web_address(url)) throw Failure{"That is not an http or https address.", "address"};
 		HttpFetch fetch = options_.fetch;
 		std::string to = options_.folder + "/dictionaries/download.zip";
 		auto download = [fetch, url, to](const std::function<void(double)> &progress, const std::atomic<bool> &stop) {
-			if (!fetch) throw dict::DictError("This build cannot download.");
-			FetchRequest request;
-			request.url = url;
-			request.to_file = to;
-			request.max_bytes = kMaxDictionaryDownload;
-			request.timeout_ms = 30000;
-			request.progress = progress;
-			request.stop = &stop;
-			FetchAnswer answer;
-			fetch(request, answer);
-			bool taken = answer.status >= 200 && answer.status < 300 && !answer.too_large && !stop.load();
-			if (!taken) ::remove(to.c_str());
-			if (stop.load()) throw dict::ImportStopped();
-			if (answer.too_large) throw dict::DictError("That file is too large to be a dictionary.");
-			if (answer.status <= 0) throw dict::DictError(answer.error.empty() ? "The address did not answer." : "The address did not answer (" + answer.error + ").");
-			if (!taken) throw dict::DictError("The address answered " + std::to_string(answer.status) + ".");
+			fetch_or_throw(fetch, dictionary_request(url, to, progress, stop));
 			return to;
 		};
-		if (!library_->start_import(url, download, true)) throw Failure{"A dictionary is being imported already. Wait for it, or stop it.", "busy"};
+		if (!library_->start_import(url, download, true)) throw Failure{kImportRuns, "busy"};
 		return dict_list();
 	}
+	if (method == "dict.update") return dict_update(params.boolean("automatic"));
 	if (method == "dict.cancel") {
 		library_->cancel_import();
 		return dict_list();
@@ -613,9 +644,43 @@ json::Value MiningKit::anki_choose(const json::Value &params) {
 // which carries its revision ("Jitendex.org [2026-11-23]").
 static bool is_suggestion(const Suggestion &suggestion, const dict::DictionaryInfo &info) {
 	if (info.download_url == suggestion.url) return true;
-	std::string name = lower(suggestion.name), title = lower(info.title);
+	std::string name = lower(suggestion.title), title = lower(info.title);
 	if (title.compare(0, name.size(), name) != 0) return false;
 	return title.size() == name.size() || title[name.size()] < 'a' || title[name.size()] > 'z';
+}
+
+// Looks for newer revisions of the dictionaries. One the app begins by itself only runs when it is
+// wanted and due, and not over a connection that is paid by the amount.
+json::Value MiningKit::dict_update(bool automatic) {
+	bool any = false;
+	for (const auto &item : library_->installed()) any = any || dict::can_update(item.reader->info());
+	if (automatic) {
+		KitSettings now = settings();
+		if (!any || !now.direct || !now.update_dictionaries || !library_->update_due()) return dict_list();
+	} else if (!any) {
+		throw Failure{"None of the dictionaries says where its newer revisions are.", "dictionary"};
+	}
+	HttpFetch fetch = options_.fetch;
+	std::string to = options_.folder + "/dictionaries/download.zip";
+	dict::DictionaryLibrary::UpdateSource source;
+	source.index = [fetch, automatic](const std::string &url, const std::atomic<bool> &stop) {
+		if (!is_web_address(url)) throw dict::DictError("The dictionary names no web address for its updates.");
+		FetchRequest request;
+		request.url = url;
+		request.max_bytes = dict::kMaxSmallFileBytes;
+		request.stop = &stop;
+		request.unmetered = automatic;
+		return fetch_or_throw(fetch, request).body;
+	};
+	source.zip = [fetch, to, automatic](const std::string &url, const std::function<void(double)> &progress, const std::atomic<bool> &stop) {
+		if (!is_web_address(url)) throw dict::DictError("The dictionary names no web address for its newer revision.");
+		FetchRequest request = dictionary_request(url, to, progress, stop);
+		request.unmetered = automatic;
+		fetch_or_throw(fetch, request);
+		return to;
+	};
+	if (!library_->start_update(std::move(source), automatic) && !automatic) throw Failure{kImportRuns, "busy"};
+	return dict_list();
 }
 
 json::Value MiningKit::dict_list() const {
@@ -625,6 +690,7 @@ json::Value MiningKit::dict_list() const {
 		json::Value entry = item.reader->info().to_json();
 		entry.set("enabled", item.enabled);
 		entry.set("fileSize", item.reader->file_size());
+		entry.set("updatable", dict::can_update(item.reader->info()));
 		list.push(std::move(entry));
 	}
 	dict::ImportState state = library_->import_state();
@@ -634,6 +700,15 @@ json::Value MiningKit::dict_list() const {
 	import.set("progress", state.progress);
 	import.set("title", state.title);
 	import.set("error", state.error);
+	import.set("update", state.update);
+	import.set("updated", names_json(state.updated));
+	json::Value &problems = import.set("problems", json::Value::array());
+	for (const auto &problem : state.problems) {
+		json::Value entry = json::Value::object();
+		entry.set("title", problem.title);
+		entry.set("error", problem.error);
+		problems.push(std::move(entry));
+	}
 	// What is imported by a name a player knows, when it is a suggested dictionary.
 	std::string name;
 	for (const Suggestion &suggestion : kSuggested)
