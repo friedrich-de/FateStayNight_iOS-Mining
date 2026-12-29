@@ -232,7 +232,8 @@ Sound was checked through what Android says about the app's audio stream, not by
   old, 4 with the new, which look like steep waves of the sound itself. The highest value fell from 1.000 to 0.970.
   No gap in either; 5.7% and 6.0% of one core for the whole app. Leaving the app and coming back, and four changes
   of the audio output, end with the music running. The voices have 2 to 4 dB more between 4 and 11 kHz, the treble
-  the old change of sample rate took away.
+  the old change of sample rate took away. The published package 0.1.34, installed over 0.1.23, keeps the game folder
+  and the saves, goes on from the auto save and, read on by 20 taps, has no dent and the same highest value.
 * **Sound**: while the game plays, its stream runs at 48 kHz in stereo without a gap. It stops within a millisecond
   of the app leaving the screen (Home), also while a question of the game is open, and starts again when the app
   comes back; five quick rounds of leaving and coming back end with the game in front and the stream running.

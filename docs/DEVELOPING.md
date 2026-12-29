@@ -91,7 +91,9 @@
   `--eval '3400:kag.voice.playVoice(%[storage: "sav1207_rin_0040"]), 1'`.
 * What goes out: on Android 11 and later [scrcpy](https://github.com/Genymobile/scrcpy) records it value for value,
   also from an emulator that makes no sound (`scrcpy --no-video --no-window --no-playback --no-control
-  --audio-source=output --audio-codec=raw --record=out.wav --time-limit=130`, the media volume at its highest). On
+  --audio-source=output --audio-codec=raw --record=out.wav --time-limit=130`). Android gives the recording a volume
+  of its own, a third of the way up: once scrcpy runs, `adb shell cmd media_session volume --stream 3 --set 15`
+  puts it at the highest. The dents can be counted without that, but the highest value comes out far too low. On
   the Mac harness `SHIORIKRKR_AUDIO_DUMP=out.f32` in the environment writes it.
 * `python3 tools/sound/dents.py out.wav` counts the dents: over a thousand with the old limiter, a
   handful of steep waves that pass for one with this.
