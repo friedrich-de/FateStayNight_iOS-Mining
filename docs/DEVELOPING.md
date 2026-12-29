@@ -4,7 +4,7 @@
 
 | Folder | What |
 |---|---|
-| `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`, and the krkr2 core KiriKit fetches, with `engine/patches/krkr2.patch`. For Android, `engine/patches/kirikit-android.patch` on top and `engine/android/` ([the Android build](#the-android-build)). Everything it fetches and builds goes to `engine/Vendor` (not in git). |
+| `engine/` | Fetches and builds the engine: [KiriKit](https://github.com/OWCramer/KiriKit) at a pinned commit, with `engine/patches/kirikit.patch`, and the krkr2 core KiriKit fetches, with `engine/patches/krkr2.patch`. `engine/sound/` has [the arithmetic of the sound output](#the-sound-output) and its check. For Android, `engine/patches/kirikit-android.patch` on top and `engine/android/` ([the Android build](#the-android-build)). Everything it fetches and builds goes to `engine/Vendor` (not in git). |
 | `kit/` | The mining kit: dictionaries, Anki, the popup's page (see [MINING.md](MINING.md)). |
 | `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode, in that mode the window of a film, which the patch sizes a film through, and [the furigana](#the-furigana)), `fate_mining.tjs` (the script that knows the game's page), `fate_touch.tjs` ([the game's sliders under a finger](#the-sliders-under-a-finger)), `fate_autosave.tjs` (auto save and continue) and `fate_choices.tjs` (a save at every choice; both in [AUTOSAVE.md](AUTOSAVE.md)). |
 | `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. The layer is shared with the Android app. |
@@ -22,6 +22,10 @@
 * **`shiorikrkr_decode_sound`**: a sound of the game, in whatever format the game plays it, as 16-bit PCM. The
   game's voices are in the TCW format and a few in Ogg Vorbis; a card gets them as AAC.
 * The Mac harness's option `--decode FRAME:STORAGE`, which tries that function.
+* **The mixer** (`Engine/environ/shiori_audio.mm`): how it limits the sum of all sounds and how it brings a sound to
+  the output's sample rate, see [the sound output](#the-sound-output).
+* **Where krkrsdl3 comes from**: its repository was deleted in December 2026. KiriKit's author keeps a copy of the
+  commit, `OWCramer/krkrsdl3`, which has the original's tree; KiriKit itself fetches it from there since then.
 
 `engine/patches/krkr2.patch`, to the krkr2 core:
 
@@ -60,6 +64,24 @@
   so of a tiled rule only the first line was tiled and the shutter wipe became a plain fade. A WebP loaded as
   greyscale (a rule) is made grey from colour as a PNG is, not from the decoder's luma, which is in video range
   (16 to 235). Without `patch_hd.xp3` nothing changes: no rule of the other archives is WebP.
+
+### The sound output
+
+`engine/sound/shiori_sound.h`, which `engine/build.sh` copies beside KiriKit's mixer, does two things on both systems:
+
+* **It keeps the mix below full scale** (`Limiter`). The game's voices are recorded at about nine tenths of full scale
+  and more, and the game plays them at full volume with the music at 70%, so a voice over music goes past full scale
+  all the time. KiriKit put every value past it through `tanh`, which makes 0.76 of a 1.01 beside a 1.00 that stays:
+  each loud peak got a dent, heard as a rattle in the voices. The mix is now held back for 5 ms; where a peak is
+  coming, the volume of everything goes down over those 5 ms, just as far as the peak needs, and is back about a
+  tenth of a second later. A mix that stays below the ceiling (0.97) goes out value for value.
+* **It brings a sound to the output's sample rate** (`Kernel`) by a windowed sinc over 96 samples. KiriKit drew a
+  straight line from one sample to the next. The voices have 22,050 samples a second and a phone's output 48,000, and
+  the lines between them added tones above the voices' range, 25 dB below the voice, and dulled their treble by 4 dB.
+
+`engine/sound/sound_test.cpp` checks both with made-up sounds ([below](#checks-without-game-files)). With the game,
+`SHIORIKRKR_AUDIO_DUMP=<file>` makes [the Mac harness](#the-game-on-a-mac-without-the-app) write what goes out, as raw
+32-bit float stereo.
 
 ### The sliders under a finger
 
@@ -177,6 +199,7 @@ build/kit/kit_test kit           # the kit against a made-up AnkiConnect and aud
 build/kit/anki_app_test
 build/kit/anki_target_test kit   # AnkiMobile and AnkiDroid as places for cards
 node --test kit/tests/page/*.test.mjs   # the popup page's own arithmetic
+c++ -std=c++17 -O2 engine/sound/sound_test.cpp -o build/sound_test && build/sound_test   # the sound output
 ```
 
 They need a C++17 compiler and the headers of SQLite and zlib, on Linux or on a Mac.

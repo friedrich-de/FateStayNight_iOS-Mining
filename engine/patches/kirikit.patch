@@ -1,3 +1,187 @@
+diff --git a/Engine/environ/shiori_audio.mm b/Engine/environ/shiori_audio.mm
+index 0cd65b8..c3fb973 100644
+--- a/Engine/environ/shiori_audio.mm
++++ b/Engine/environ/shiori_audio.mm
+@@ -8,6 +8,7 @@
+ // playback is, in its own samples); one Core Audio output unit mixes the streams, converting
+ // format and sample rate on the way.
+ #include "shiori_environ.h"
++#include "shiori_sound.h"
+ 
+ #include "tjsCommHead.h"
+ #include "WaveMixer.h"
+@@ -72,6 +73,7 @@ public:
+         trace("reset");
+         std::lock_guard<std::mutex> lock(Lock);
+         Chunks.clear();
++        Before.assign(size_t(Kernel::Half) * 2, 0.0f);
+         Cursor = 0;
+         PlayedSamples = 0;
+     }
+@@ -135,41 +137,82 @@ public:
+     }
+ 
+     // Mixes into out (interleaved stereo float, outRate) on the audio thread.
+-    void mix(float *out, int frames, double outRate) {
++    void mix(float *out, int frames, double outRate, shiori::sound::Kernels &kernels) {
+         if (!Playing) return;
+         std::unique_lock<std::mutex> lock(Lock, std::try_to_lock);
+         if (!lock.owns_lock()) return;
++        if (Chunks.empty()) return;
+         const double step = Format.SamplesPerSec ? double(Format.SamplesPerSec) / outRate : 1.0;
+         const float volume = Volume;
+         const float leftGain = volume * (Pan > 0 ? 1.0f - Pan : 1.0f);
+         const float rightGain = volume * (Pan < 0 ? 1.0f + Pan : 1.0f);
+-        for (int i = 0; i < frames && !Chunks.empty(); ++i) {
+-            Chunk &chunk = Chunks.front();
+-            const size_t index = size_t(Cursor);
+-            const double frac = Cursor - double(index);
+-            float l = chunk.frames[index * 2], r = chunk.frames[index * 2 + 1];
+-            // The next frame for interpolation, from this chunk or the next.
+-            float nl = l, nr = r;
+-            if (index + 1 < chunk.count()) {
+-                nl = chunk.frames[(index + 1) * 2];
+-                nr = chunk.frames[(index + 1) * 2 + 1];
+-            } else if (Chunks.size() > 1) {
+-                nl = Chunks[1].frames[0];
+-                nr = Chunks[1].frames[1];
++        size_t queued = 0;
++        for (const Chunk &c : Chunks) queued += c.count();
++        const int wanted = int(std::min(double(frames), std::ceil((double(queued) - Cursor) / step)));
++        // The source frames this call reads, in one piece: those around the cursor's way, from
++        // the ones already played (Before) over what is queued to silence where nothing is yet.
++        const ptrdiff_t from = ptrdiff_t(Cursor) - (Kernel::Half - 1);
++        const ptrdiff_t to = ptrdiff_t(Cursor + step * std::max(wanted - 1, 0)) + Kernel::Half + 1;
++        gather(from, to);
++        if (step == 1.0 && Cursor == std::floor(Cursor)) {
++            const float *in = Reading.data() + (Kernel::Half - 1) * 2;
++            for (int i = 0; i < wanted; ++i) {
++                out[i * 2] += in[i * 2] * leftGain;
++                out[i * 2 + 1] += in[i * 2 + 1] * rightGain;
+             }
+-            out[i * 2] += (l + (nl - l) * float(frac)) * leftGain;
+-            out[i * 2 + 1] += (r + (nr - r) * float(frac)) * rightGain;
+-            Cursor += step;
+-            while (!Chunks.empty() && Cursor >= double(Chunks.front().count())) {
+-                Cursor -= double(Chunks.front().count());
+-                PlayedSamples += Chunks.front().count();
+-                Chunks.pop_front();
++        } else {
++            const Kernel &kernel = kernels.of(step);
++            for (int i = 0; i < wanted; ++i) {
++                const double place = Cursor + step * i;
++                const ptrdiff_t index = ptrdiff_t(place);
++                float l, r;
++                kernel.at(Reading.data() + (index - (Kernel::Half - 1) - from) * 2, place - double(index), l, r);
++                out[i * 2] += l * leftGain;
++                out[i * 2 + 1] += r * rightGain;
+             }
+         }
++        Cursor += step * wanted;
++        while (!Chunks.empty() && Cursor >= double(Chunks.front().count())) {
++            remember(Chunks.front());
++            Cursor -= double(Chunks.front().count());
++            PlayedSamples += Chunks.front().count();
++            Chunks.pop_front();
++        }
+         if (Chunks.empty()) Cursor = 0;
+     }
+ 
+ private:
++    using Kernel = shiori::sound::Kernel;
++
++    // Copies the frames [from, to), counted from the front chunk's first, to Reading.
++    void gather(ptrdiff_t from, ptrdiff_t to) {
++        Reading.assign(size_t(to - from) * 2, 0.0f);
++        const ptrdiff_t before = ptrdiff_t(Before.size() / 2);
++        ptrdiff_t start = -before;
++        const auto copy = [&](const std::vector<float> &frames) {
++            const ptrdiff_t end = start + ptrdiff_t(frames.size() / 2);
++            const ptrdiff_t a = std::max(start, from), b = std::min(end, to);
++            if (a < b) std::copy(frames.begin() + (a - start) * 2, frames.begin() + (b - start) * 2,
++                                 Reading.begin() + (a - from) * 2);
++            start = end;
++        };
++        copy(Before);
++        for (const Chunk &c : Chunks) {
++            if (start >= to) break;
++            copy(c.frames);
++        }
++    }
++
++    // Keeps the last frames of a chunk that has been played.
++    void remember(const Chunk &chunk) {
++        if (chunk.frames.size() >= Before.size()) {
++            std::copy(chunk.frames.end() - ptrdiff_t(Before.size()), chunk.frames.end(), Before.begin());
++        } else {
++            std::copy(Before.begin() + ptrdiff_t(chunk.frames.size()), Before.end(), Before.begin());
++            std::copy(chunk.frames.begin(), chunk.frames.end(), Before.end() - ptrdiff_t(chunk.frames.size()));
++        }
++    }
++
+     void trace(const std::string &what) {
+         if (!tracing()) return;
+         size_t queued = 0;
+@@ -213,6 +256,8 @@ private:
+     int BufferCount;
+     std::mutex Lock;
+     std::deque<Chunk> Chunks;
++    std::vector<float> Before = std::vector<float>(size_t(Kernel::Half) * 2, 0.0f); // the last frames played
++    std::vector<float> Reading; // what mix() reads, kept for its memory
+     double Cursor = 0;            // position in the front chunk, in source frames
+     tjs_uint64 PlayedSamples = 0; // frames of chunks already played
+     std::atomic<bool> Playing{false};
+@@ -248,6 +293,7 @@ public:
+         // The last game's streams are its own (any it never freed stay silent).
+         std::lock_guard<std::mutex> lock(Lock);
+         Streams.clear();
++        FullScale.reset();
+     }
+ 
+     // The output moved (another device, headphones, a controller's speaker), the system
+@@ -412,14 +458,7 @@ private:
+         auto *self = static_cast<Mixer *>(context);
+         self->Renders.fetch_add(1, std::memory_order_relaxed);
+         float *out = static_cast<float *>(buffers->mBuffers[0].mData);
+-        memset(out, 0, size_t(frames) * 8);
+-        std::lock_guard<std::mutex> lock(self->Lock);
+-        for (Stream *s : self->Streams) s->mix(out, int(frames), self->Rate.load());
+-        // Soft limit so stacked voices never wrap.
+-        for (UInt32 i = 0; i < frames * 2; ++i) {
+-            const float v = out[i];
+-            if (v > 1.0f || v < -1.0f) out[i] = std::tanh(v);
+-        }
++        self->mixInto(out, int(frames));
+         // SHIORIKRKR_AUDIO_DUMP=<file>: what goes out, as raw float stereo at the output's rate
+         // (for checking loops and gaps on the harness).
+         static FILE *dump = [] {
+@@ -431,6 +470,17 @@ private:
+     }
+ 
+     AudioComponentInstance Unit = nullptr;
++
++    // Everything that plays, summed and kept below full scale (interleaved stereo float).
++    void mixInto(float *out, int frames) {
++        memset(out, 0, size_t(frames) * 8);
++        std::lock_guard<std::mutex> lock(Lock);
++        const double rate = Rate;
++        for (Stream *s : Streams) s->mix(out, frames, rate, Resampling);
++        FullScale.prepare(rate);
++        FullScale.process(out, size_t(frames));
++    }
++
+     std::atomic<double> Rate{48000.0};
+     std::atomic<bool> Running{false};
+     bool Wanted = false, Suspended = false, Observing = false;
+@@ -440,6 +490,8 @@ private:
+     std::recursive_mutex UnitLock; // the unit's life (notifications come on other threads)
+     std::mutex Lock;
+     std::vector<Stream *> Streams;
++    shiori::sound::Kernels Resampling;
++    shiori::sound::Limiter FullScale;
+ };
+ 
+ Stream::~Stream() {
 diff --git a/Engine/environ/shiori_platform.mm b/Engine/environ/shiori_platform.mm
 index 9c2e6f4..a436f6f 100644
 --- a/Engine/environ/shiori_platform.mm
@@ -172,6 +356,23 @@ index 86869b4..e7c0b0a 100644
  SHIORIKRKR_EXPORT int shiorikrkr_capture(const char *path) {
      if (!path) return 1;
      // The primary layer piled with everything over it, copied into a scratch layer and saved.
+diff --git a/Scripts/krkr2/fetch.sh b/Scripts/krkr2/fetch.sh
+index 5c0adcb..fe4872e 100755
+--- a/Scripts/krkr2/fetch.sh
++++ b/Scripts/krkr2/fetch.sh
+@@ -24,8 +24,10 @@ VENDOR="$ROOT/Vendor"
+ 
+ KRKR2_URL=https://github.com/2468785842/krkr2
+ KRKR2_COMMIT=3ac366c439a142f1712ed3059cb80184cb102dbf   # 2025-09-21
+-KRKRSDL3_URL=https://github.com/krkrsdl3/krkrsdl3
+-KRKRSDL3_COMMIT=358b0469bd41ffd2fc8cc08bcaa1e205e817aff9   # 2026-09-30
++# krkrsdl3/krkrsdl3 was deleted in December 2026. This is KiriKit's own copy of its commit
++# 358b0469bd41ffd2fc8cc08bcaa1e205e817aff9: the same tree, e84c8e0f83dd16c92060f8e974c6fb0c7a3b6f69.
++KRKRSDL3_URL=https://github.com/OWCramer/krkrsdl3
++KRKRSDL3_COMMIT=bcaa9d3efd429446adc0a578a232e2d919a2a4ab   # 2026-09-30
+ VCPKG_URL=https://github.com/microsoft/vcpkg
+ VCPKG_COMMIT=${VCPKG_COMMIT:-e456309491fd875487bf02b8a0dca76c1b1b00cc}   # 2026-10-10
+ 
 diff --git a/Sources/CKiriKit/include/shiorikrkr.h b/Sources/CKiriKit/include/shiorikrkr.h
 index c27258e..6c12eb7 100644
 --- a/Sources/CKiriKit/include/shiorikrkr.h

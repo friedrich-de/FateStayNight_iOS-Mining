@@ -214,10 +214,10 @@ index 5ad54ab..0f5ac92 100644
  bool decodeDIB(const uint8_t *data, size_t size, DecodedCursor &out) {
      if (size < 40 || u32(data) < 40) return false;
 diff --git a/Engine/environ/shiori_audio.mm b/Engine/environ/shiori_audio.mm
-index 0cd65b8..e6aa1e5 100644
+index c3fb973..d086c9d 100644
 --- a/Engine/environ/shiori_audio.mm
 +++ b/Engine/environ/shiori_audio.mm
-@@ -13,11 +13,19 @@
+@@ -14,11 +14,19 @@
  #include "WaveMixer.h"
  #include "DebugIntf.h"
  
@@ -237,7 +237,7 @@ index 0cd65b8..e6aa1e5 100644
  
  #include <algorithm>
  #include <atomic>
-@@ -229,6 +237,19 @@ public:
+@@ -274,6 +282,19 @@ public:
          return open();
      }
  
@@ -257,7 +257,7 @@ index 0cd65b8..e6aa1e5 100644
      void suspend(bool suspended) {
          std::lock_guard<std::recursive_mutex> unit(UnitLock);
          Suspended = suspended;
-@@ -240,6 +261,7 @@ public:
+@@ -285,6 +306,7 @@ public:
              resume("the app came back");
          }
      }
@@ -265,7 +265,7 @@ index 0cd65b8..e6aa1e5 100644
  
      void shutdown() {
          std::lock_guard<std::recursive_mutex> unit(UnitLock);
-@@ -262,6 +284,115 @@ public:
+@@ -308,6 +330,104 @@ public:
          else shiori::log(std::string("ShioriKrkr: audio output couldn't restart (") + why + ")");
      }
  
@@ -348,19 +348,8 @@ index 0cd65b8..e6aa1e5 100644
 +    static aaudio_data_callback_result_t render(AAudioStream *, void *context, void *data, int32_t frames) {
 +        auto *self = static_cast<Mixer *>(context);
 +        self->Renders.fetch_add(1, std::memory_order_relaxed);
-+        self->mixInto(static_cast<float *>(data), frames);
++        self->mixInto(static_cast<float *>(data), int(frames));
 +        return AAUDIO_CALLBACK_RESULT_CONTINUE;
-+    }
-+
-+    void mixInto(float *out, int32_t frames) {
-+        memset(out, 0, size_t(frames) * 8);
-+        std::lock_guard<std::mutex> lock(Lock);
-+        for (Stream *s : Streams) s->mix(out, int(frames), Rate.load());
-+        // Soft limit so stacked voices never wrap.
-+        for (int32_t i = 0; i < frames * 2; ++i) {
-+            const float v = out[i];
-+            if (v > 1.0f || v < -1.0f) out[i] = std::tanh(v);
-+        }
 +    }
 +
 +public:
@@ -381,14 +370,14 @@ index 0cd65b8..e6aa1e5 100644
      // An interruption ended or the app came back: the same unit starts again (made again
      // when that fails).
      void resume(const char *why) {
-@@ -431,6 +562,7 @@ private:
+@@ -470,6 +590,7 @@ private:
      }
  
      AudioComponentInstance Unit = nullptr;
 +#endif
-     std::atomic<double> Rate{48000.0};
-     std::atomic<bool> Running{false};
-     bool Wanted = false, Suspended = false, Observing = false;
+ 
+     // Everything that plays, summed and kept below full scale (interleaved stereo float).
+     void mixInto(float *out, int frames) {
 diff --git a/Engine/environ/shiori_environ.h b/Engine/environ/shiori_environ.h
 index 1c9c00c..06dd2e6 100644
 --- a/Engine/environ/shiori_environ.h
@@ -700,10 +689,10 @@ index e7c0b0a..2d29037 100644
      if (!path) return 1;
      // The primary layer piled with everything over it, copied into a scratch layer and saved.
 diff --git a/Scripts/krkr2/fetch.sh b/Scripts/krkr2/fetch.sh
-index 5c0adcb..1a00149 100755
+index fe4872e..0482fe7 100755
 --- a/Scripts/krkr2/fetch.sh
 +++ b/Scripts/krkr2/fetch.sh
-@@ -63,6 +63,9 @@ wamsoft/layerExRaster a4c9be0c7510cca552e27c0c3e931b2eaee399af
+@@ -65,6 +65,9 @@ wamsoft/layerExRaster a4c9be0c7510cca552e27c0c3e931b2eaee399af
  wamsoft/shrinkCopy 007fbba3b3531b476d6b97e7ee80553868f31b2d
  PINS
  

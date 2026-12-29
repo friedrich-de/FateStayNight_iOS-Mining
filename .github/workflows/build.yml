@@ -59,6 +59,8 @@ jobs:
           build/kit/dict_test kit
           build/kit/kit_test kit
           build/kit/save_keep_test
+          c++ -std=c++17 -O2 -Wall -Wextra engine/sound/sound_test.cpp -o build/sound_test
+          build/sound_test
           node --test kit/tests/page/*.test.mjs
           xcrun swiftc -parse-as-library -module-cache-path build/swift-module-cache \
             app/Sources/App/GamePaths.swift app/Sources/App/FolderImport.swift app/Tests/FolderImportTests.swift \
@@ -77,7 +79,7 @@ jobs:
             engine/Vendor/ShioriKrkr.xcframework
             engine/Vendor/licenses
             engine/Vendor/KiriKit/Sources/CKiriKit/include
-          key: engine-${{ runner.os }}-${{ hashFiles('engine/build.sh', 'engine/patches/**') }}
+          key: engine-${{ runner.os }}-${{ hashFiles('engine/build.sh', 'engine/patches/**', 'engine/sound/shiori_sound.h') }}
 
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
@@ -133,7 +135,7 @@ jobs:
           path: |
             engine/Vendor/android
             engine/Vendor/licenses
-          key: engine-android-${{ hashFiles('engine/build.sh', 'engine/patches/**', 'engine/android/**') }}
+          key: engine-android-${{ hashFiles('engine/build.sh', 'engine/patches/**', 'engine/android/**', 'engine/sound/shiori_sound.h') }}
 
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
