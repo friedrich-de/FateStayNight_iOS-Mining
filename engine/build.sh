@@ -2,7 +2,8 @@
 # Fetches and builds the engine the game runs on: KiriKit (github.com/OWCramer/KiriKit,
 # MPL-2.0), which is krkr2's KiriKiri core with an environment of its own for iOS, at a
 # pinned commit and with this repository's changes: engine/patches/kirikit.patch to KiriKit
-# itself, engine/patches/krkr2.patch to the core it fetches.
+# itself, engine/patches/krkr2.patch to the core it fetches, and engine/sound/shiori_sound.h,
+# the arithmetic of the sound output, which KiriKit's mixer includes.
 # Everything goes to engine/Vendor (not in git). The Apple builds need a Mac with Xcode, CMake,
 # Ninja and Bison 3.8 or newer (brew install cmake ninja bison); the script finds Homebrew's
 # Bison. The Android build needs Linux (or a Mac) with the Android NDK, CMake 3.28 or newer,
@@ -72,6 +73,9 @@ else
 fi
 
 cd "$VENDOR/KiriKit"
+# Beside the mixer that includes it, and out of the tree's own "git add" and "git diff".
+grep -qsx 'Engine/environ/shiori_sound.h' .git/info/exclude || { mkdir -p .git/info; echo 'Engine/environ/shiori_sound.h' >> .git/info/exclude; }
+cp "$HERE/sound/shiori_sound.h" Engine/environ/shiori_sound.h
 case "$WHAT" in
 android)
     # KiriKit's fetch of the core and its plug-ins, without vcpkg (the patch lets it stop there).
