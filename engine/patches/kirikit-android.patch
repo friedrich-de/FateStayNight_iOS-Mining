@@ -689,10 +689,10 @@ index e7c0b0a..2d29037 100644
      if (!path) return 1;
      // The primary layer piled with everything over it, copied into a scratch layer and saved.
 diff --git a/Scripts/krkr2/fetch.sh b/Scripts/krkr2/fetch.sh
-index 5c0adcb..1a00149 100755
+index fe4872e..0482fe7 100755
 --- a/Scripts/krkr2/fetch.sh
 +++ b/Scripts/krkr2/fetch.sh
-@@ -63,6 +63,9 @@ wamsoft/layerExRaster a4c9be0c7510cca552e27c0c3e931b2eaee399af
+@@ -65,6 +65,9 @@ wamsoft/layerExRaster a4c9be0c7510cca552e27c0c3e931b2eaee399af
  wamsoft/shrinkCopy 007fbba3b3531b476d6b97e7ee80553868f31b2d
  PINS
  

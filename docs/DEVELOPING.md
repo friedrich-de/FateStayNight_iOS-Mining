@@ -24,6 +24,8 @@
 * The Mac harness's option `--decode FRAME:STORAGE`, which tries that function.
 * **The mixer** (`Engine/environ/shiori_audio.mm`): how it limits the sum of all sounds and how it brings a sound to
   the output's sample rate, see [the sound output](#the-sound-output).
+* **Where krkrsdl3 comes from**: its repository was deleted in December 2026. KiriKit's author keeps a copy of the
+  commit, `OWCramer/krkrsdl3`, which has the original's tree; KiriKit itself fetches it from there since then.
 
 `engine/patches/krkr2.patch`, to the krkr2 core:
 
