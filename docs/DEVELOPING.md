@@ -9,7 +9,7 @@
 | `hook/` | The scripts the app runs in the game once the game's window object exists: `fate_compat.tjs` (members of the window that the patch's scripts read but define only in their high-resolution mode, in that mode the window of a film, which the patch sizes a film through, and [the furigana](#the-furigana)), `fate_mining.tjs` (the script that knows the game's page), `fate_touch.tjs` ([the game's sliders under a finger](#the-sliders-under-a-finger)), `fate_autosave.tjs` (auto save and continue) and `fate_choices.tjs` (a save at every choice; both in [AUTOSAVE.md](AUTOSAVE.md)). |
 | `app/` | The Swift app and, in `app/Sources/Native`, the layer between the app, the engine and the kit. The layer is shared with the Android app. |
 | `android/` | The Android app: a Gradle project with the Kotlin launcher and game screen, and in `android/app/src/main/cpp` the JNI code around the layer ([ANDROID.md](ANDROID.md)). |
-| `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the starts that check auto save and continue (`tools/autosave`), the driver that checks the save at every choice (`tools/choices`), the popup page's test stage (`tools/mining_page`). |
+| `tools/` | Project generation and packaging (`tools/apple`), the hook's check on Linux (`tools/linux`), the pass over all of the game's scenes (`tools/sweep`), the starts that check auto save and continue (`tools/autosave`), the driver that checks the save at every choice (`tools/choices`), the check of the sound output with the game (`tools/sound`), the popup page's test stage (`tools/mining_page`). |
 
 ### What the patches to the engine change
 
@@ -25,7 +25,9 @@
 * **The mixer** (`Engine/environ/shiori_audio.mm`): how it limits the sum of all sounds and how it brings a sound to
   the output's sample rate, see [the sound output](#the-sound-output).
 * **Where krkrsdl3 comes from**: its repository was deleted in December 2026. KiriKit's author keeps a copy of the
-  commit, `OWCramer/krkrsdl3`, which has the original's tree; KiriKit itself fetches it from there since then.
+  commit, `OWCramer/krkrsdl3`, which has the original's tree; KiriKit itself fetches it from there since then. An
+  `engine/Vendor` from before that goes on asking the old address and stops: delete
+  `engine/Vendor/KiriKit/Vendor/krkrsdl3` there once.
 
 `engine/patches/krkr2.patch`, to the krkr2 core:
 
@@ -79,9 +81,22 @@
   straight line from one sample to the next. The voices have 22,050 samples a second and a phone's output 48,000, and
   the lines between them added tones above the voices' range, 25 dB below the voice, and dulled their treble by 4 dB.
 
-`engine/sound/sound_test.cpp` checks both with made-up sounds ([below](#checks-without-game-files)). With the game,
-`SHIORIKRKR_AUDIO_DUMP=<file>` makes [the Mac harness](#the-game-on-a-mac-without-the-app) write what goes out, as raw
-32-bit float stereo.
+`engine/sound/sound_test.cpp` checks both with made-up sounds ([below](#checks-without-game-files)). With the game:
+
+* `tools/sound/voices.tjs` is a driver that opens a scene with music and plays five loud voice lines over it, three
+  times (about 100 s in all). In the Android app, a build for testing takes it as [the sweep](#every-scene-fast-forwarded)'s:
+  put it on the device as `Android/data/io.github.friedrich_de.fatestaynight/files/probe/probe.tjs` and start
+  `.LauncherActivity` with `--ez autostart true --es probe <that folder>`; its lines are in the log. On
+  [the Mac harness](#the-game-on-a-mac-without-the-app) a line is played by
+  `--eval '3400:kag.voice.playVoice(%[storage: "sav1207_rin_0040"]), 1'`.
+* What goes out: on Android 11 and later [scrcpy](https://github.com/Genymobile/scrcpy) records it value for value,
+  also from an emulator that makes no sound (`scrcpy --no-video --no-window --no-playback --no-control
+  --audio-source=output --audio-codec=raw --record=out.wav --time-limit=130`). Android gives the recording a volume
+  of its own, a third of the way up: once scrcpy runs, `adb shell cmd media_session volume --stream 3 --set 15`
+  puts it at the highest. The dents can be counted without that, but the highest value comes out far too low. On
+  the Mac harness `SHIORIKRKR_AUDIO_DUMP=out.f32` in the environment writes it.
+* `python3 tools/sound/dents.py out.wav` counts the dents: over a thousand with the old limiter, a
+  handful of steep waves that pass for one with this.
 
 ### The sliders under a finger
 

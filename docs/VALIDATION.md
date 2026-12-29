@@ -17,6 +17,7 @@ on 9 December 2026, has [a section of its own](#android) at the end.
 | `build/kit/anki_app_test`, `build/kit/anki_target_test kit` | 189 and 100 checks pass |
 | `node --test kit/tests/page/*.test.mjs` (the popup page's arithmetic) | 12 pass |
 | `app/Tests/FolderImportTests.swift` (the import from Files: what is copied, what is refused) | 9 checks pass |
+| `engine/sound/sound_test.cpp` (the limiter and the change of sample rate, with made-up sounds) | 25 checks pass |
 
 **Every scene of the game, fast-forwarded** ([how](DEVELOPING.md#every-scene-fast-forwarded)). Each of the 724
 scene files was opened in a fresh game through the patch's own flow chart and fast-forwarded until the game was in
@@ -134,6 +135,22 @@ ran into each other; three and four pixels higher were tried too and left it too
 history a reading (衛宮) stands clear of its word the same way, and the page is otherwise as it was. In the
 Simulator the history of build 0.1.9 opens with a swipe and shows its page.
 
+**The sound output** ([how it works](DEVELOPING.md#the-sound-output); 29 December 2026, after a player's recording from
+a phone had a rattle in the voices). The recording holds five voice lines over music of one scene. Put together
+again from the game's files, the lines and the music match the recording at the loud peaks only with the fault of
+KiriKit's limiter in the sum (-28 to -32 dB off, -15 to -19 dB without it). The same scene and lines on KiriKit's
+Mac harness, the engine's output before and after the change:
+
+| | before | after |
+|---|---|---|
+| Dents (a loud value followed at once by one a fifth to a quarter lower) in 90 s | 554 | 3 |
+| Highest value (1.0 is full scale) | 1.000 | 0.970 |
+| How far the loud peaks are off from the plain sum, its volume aside | -17 dB | -43 to -51 dB |
+
+With the lines and the music fed to the mixer alone, the tones the change of sample rate adds above the voices' own
+range fell from -25 dB to -93 dB, and the loss of 4 dB between 7 and 9.4 kHz is gone. The mixer takes about half a
+percent of one core of a PC. None of this was judged by ear.
+
 ## Not checked yet
 
 * **The transitions with the high-resolution pictures on the iPhone** (0.1.25 and 0.1.28): the engine change is
@@ -210,6 +227,13 @@ Sound was checked through what Android says about the app's audio stream, not by
   a swipe up closes it; two fingers held skip for as long as they are held, and so does a held Ctrl key. In the
   game's settings the music's slider follows a pulled finger both ways. Once, a finger held while a picture faded
   did nothing.
+* **The voices' rattle** (29 December 2026, [the sound output](DEVELOPING.md#the-sound-output)), in builds for testing
+  with the old and the new sound, `tools/sound/voices.tjs` recorded with scrcpy, 130 s each: 1,261 dents with the
+  old, 4 with the new, which look like steep waves of the sound itself. The highest value fell from 1.000 to 0.970.
+  No gap in either; 5.7% and 6.0% of one core for the whole app. Leaving the app and coming back, and four changes
+  of the audio output, end with the music running. The voices have 2 to 4 dB more between 4 and 11 kHz, the treble
+  the old change of sample rate took away. The published package 0.1.34, installed over 0.1.23, keeps the game folder
+  and the saves, goes on from the auto save and, read on by 20 taps, has no dent and the same highest value.
 * **Sound**: while the game plays, its stream runs at 48 kHz in stereo without a gap. It stops within a millisecond
   of the app leaving the screen (Home), also while a question of the game is open, and starts again when the app
   comes back; five quick rounds of leaving and coming back end with the game in front and the stream running.

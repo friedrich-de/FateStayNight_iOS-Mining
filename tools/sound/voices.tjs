@@ -1,0 +1,55 @@
+// Driver inside the game (ASCII only) for a check of the sound output: waits for the title,
+// opens one scene through the patch's flow chart, whose first page waits for a click while its
+// music plays, and plays five of the scene's loud voice lines over the music, three times.
+// Its lines in the log begin with "PROBE-SOUND"; the last is "PROBE-SOUND end ...".
+// docs/DEVELOPING.md, "The sound output", says how it is used.
+(function()
+{
+	var s = global.__sound = %[
+		at: 0, turns: 0, step: 0, next: 0,
+		scene: "\x30bb\x30a4\x30d0\x30fc\x30eb\x30fc\x30c8\x5341\x4e8c\x65e5\x76ee-07.ks",
+		lines: ["sav1207_shi_0010", "sav1207_shi_0020", "sav1207_rin_0040", "sav1207_shi_0030", "sav1207_shi_0040"],
+		pauses: [4500, 6000, 11000, 4500, 5000], rounds: 3
+	];
+
+	s.say = function(text) { global.Debug.message("PROBE-SOUND " + text); };
+
+	s.handler = function(tick)
+	{
+		var s = global.__sound, kag = global.kag;
+		if (tick - s.at < 100) return;
+		s.at = tick;
+		s.turns++;
+		var storage = kag.conductor.curStorage;
+		if (s.step == 0)
+		{
+			if (storage.indexOf("\x30bf\x30a4\x30c8\x30eb") == 0 && s.turns >= 20)
+			{
+				s.step = 1;
+				s.next = tick + 9000;
+				s.say("scene");
+				global.open_scenario_using_scenario_tracker(kag, s.scene, void, void);
+			}
+			else if (s.turns > 900)
+			{
+				s.step = -1;
+				s.say("end no title, at " + storage);
+			}
+			return;
+		}
+		if (s.step < 0 || tick < s.next) return;
+		if (s.step > s.lines.count * s.rounds)
+		{
+			s.step = -1;
+			s.say("end done, at " + storage);
+			return;
+		}
+		var i = (s.step - 1) % s.lines.count;
+		s.say("line " + s.step + " " + s.lines[i] + ", at " + storage);
+		kag.voice.playVoice(%[storage: s.lines[i]]);
+		s.next = tick + s.pauses[i];
+		s.step++;
+	};
+
+	global.System.addContinuousHandler(s.handler);
+})();
