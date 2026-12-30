@@ -149,7 +149,8 @@ Mac harness, the engine's output before and after the change:
 
 With the lines and the music fed to the mixer alone, the tones the change of sample rate adds above the voices' own
 range fell from -25 dB to -93 dB, and the loss of 4 dB between 7 and 9.4 kHz is gone. The mixer takes about half a
-percent of one core of a PC. None of this was judged by ear.
+percent of one core of a PC. These are measurements; build 0.1.34 was then reported to sound good, without the
+rattle.
 
 ## Not checked yet
 
